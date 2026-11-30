@@ -96,7 +96,7 @@ jobs:
   app-e2e:
     # The whole product in two real browsers: UI sign-up, friends, live DMs, groups, LiveKit voice,
     # PC pairing with the real Go agent, queue/offer/accept, stream ticket, Steam library launch, sign out, phone layout.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
