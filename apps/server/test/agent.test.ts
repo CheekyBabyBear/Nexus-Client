@@ -179,8 +179,13 @@ describe('agent connection', () => {
     a.send({ type: 'session.started', leaseId: 'nope', ok: true });
     expect((await a.next('error')).error).toBe('validation_error');
     a.send({ type: 'status', info: { os: 'x'.repeat(5000), evil: '<script>', gpus: [{ name: 'RTX', vendor: 'nvidia', encoders: ['h264'] }] } });
-    await sleep(100);
-    const info = (await env.db.query('SELECT agent_info FROM hosts WHERE id=$1', [host.id])).rows[0].agent_info;
+    // The status update is applied asynchronously; wait for it instead of a fixed sleep (slow CI runners).
+    let info: any;
+    for (let i = 0; i < 50; i++) {
+      info = (await env.db.query('SELECT agent_info FROM hosts WHERE id=$1', [host.id])).rows[0].agent_info;
+      if (info?.os?.length === 120) break;
+      await sleep(50);
+    }
     expect(info.os.length).toBe(120);
     expect(info.evil).toBeUndefined();
     a.ws.close();
