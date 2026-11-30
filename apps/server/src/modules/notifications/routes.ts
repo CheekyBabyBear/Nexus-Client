@@ -37,7 +37,7 @@ export async function notificationsRoutes(app: FastifyInstance, ctx: Ctx) {
       row = await one<any>(ctx.db, `INSERT INTO notifications(user_id, kind, title, body, actor_id, ref, collapse_key)
         VALUES ($1,$2,$3,$4,$5,$6,$7)
         ON CONFLICT (user_id, collapse_key) WHERE read_at IS NULL AND collapse_key IS NOT NULL
-        DO UPDATE SET title=EXCLUDED.title, body=EXCLUDED.body, actor_id=EXCLUDED.actor_id, count=notifications.count+1, created_at=now()
+        DO UPDATE SET kind=EXCLUDED.kind, ref=EXCLUDED.ref, title=EXCLUDED.title, body=EXCLUDED.body, actor_id=EXCLUDED.actor_id, count=notifications.count+1, created_at=now()
         RETURNING *`, [userId, n.kind, n.title.slice(0, 200), n.body?.slice(0, 500) ?? null, n.actorId ?? null, n.ref ?? {}, n.collapseKey]);
     } else {
       row = await one<any>(ctx.db, `INSERT INTO notifications(user_id, kind, title, body, actor_id, ref)

@@ -212,3 +212,18 @@ describe('account deletion', () => {
     expect((await http(env.base, 'POST', '/api/auth/login', { login: a.username, password: 'correct horse battery' })).status).toBe(401);
   });
 });
+
+describe('rate limiting', () => {
+  it('limits login attempts per client', async () => {
+    const { buildApp } = await import('../src/app.js');
+    const limited = await buildApp({ db: env.db, config: { ...env.server.ctx.config, rateLimit: { globalPerMinute: 600, authPerMinute: 3 } } as any });
+    const port = await limited.listen(0, '127.0.0.1');
+    process.env.RATE_LIMIT_DISABLED = 'false';
+    try {
+      const codes = [];
+      for (let i = 0; i < 5; i++) codes.push((await http(`http://127.0.0.1:${port}`, 'POST', '/api/auth/login', { login: 'nobody', password: 'wrong password' })).status);
+      expect(codes.slice(0, 3)).toEqual([401, 401, 401]);
+      expect(codes.slice(3)).toEqual([429, 429]);
+    } finally { process.env.RATE_LIMIT_DISABLED = 'true'; await limited.close(); }
+  });
+});

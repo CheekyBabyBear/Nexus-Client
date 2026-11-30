@@ -36,7 +36,8 @@ export async function buildApp(opts: BuildOpts) {
   await app.register(cors, { origin: config.allowedOrigins, credentials: true });
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: config.maxImageBytes, files: 1, fields: 5 } });
-  await app.register(rateLimit, { max: config.rateLimit.globalPerMinute, timeWindow: '1 minute' });
+  // Per-route limits are set where routes are declared. Tests opt out via RATE_LIMIT_DISABLED (except the auth suite).
+  await app.register(rateLimit, { max: config.rateLimit.globalPerMinute, timeWindow: '1 minute', allowList: () => process.env.RATE_LIMIT_DISABLED === 'true' });
 
   // Accept an empty body with a JSON content type (common for action endpoints like /accept).
   app.removeContentTypeParser('application/json');
