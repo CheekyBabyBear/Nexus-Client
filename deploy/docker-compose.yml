@@ -1,0 +1,81 @@
+# NEXUS cloud side: web + API + Postgres + LiveKit (voice, with TURN). The Windows host agent runs on your PC.
+# Usage: cp .env.example .env && edit, then: docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+name: nexus
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: nexus
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus"]
+      interval: 5s
+      retries: 20
+
+  server:
+    build: { context: .., dockerfile: deploy/Dockerfile.server }
+    restart: unless-stopped
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://nexus:${POSTGRES_PASSWORD}@postgres:5432/nexus
+      PUBLIC_URL: https://${NEXUS_DOMAIN}
+      ALLOWED_ORIGINS: https://${NEXUS_DOMAIN}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      COOKIE_SECURE: "true"
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-NEXUS <no-reply@localhost>}
+      UPLOAD_DIR: /data/uploads
+      LIVEKIT_URL: wss://${LIVEKIT_DOMAIN}
+      LIVEKIT_API_KEY: nexus
+      LIVEKIT_API_SECRET: ${LIVEKIT_SECRET:?set LIVEKIT_SECRET}
+      STREAM_TICKET_PRIVATE_KEY_FILE: /run/secrets/stream_ticket_key
+    secrets: [stream_ticket_key]
+    volumes: [uploads:/data/uploads]
+    # No published port: only Caddy reaches the API (the server trusts X-Forwarded-For from its proxy).
+
+  caddy:
+    build: { context: .., dockerfile: deploy/Dockerfile.web }
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      NEXUS_DOMAIN: ${NEXUS_DOMAIN:?set NEXUS_DOMAIN}
+      LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN:?set LIVEKIT_DOMAIN}
+      TURN_DOMAIN: ${TURN_DOMAIN:?set TURN_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: [caddy_data:/data, caddy_config:/config]
+
+  livekit:
+    image: livekit/livekit-server:v1.9.1
+    restart: unless-stopped
+    environment:
+      LIVEKIT_KEYS: "nexus: ${LIVEKIT_SECRET}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+      - caddy_data:/caddy:ro
+    entrypoint: ["/bin/sh", "-c"]
+    # Point TURN/TLS at the certificate Caddy obtained for TURN_DOMAIN. Restart weekly to pick up renewals.
+    command:
+      - >-
+        D=/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/${TURN_DOMAIN};
+        until [ -f $$D/${TURN_DOMAIN}.crt ]; do echo waiting for TURN certificate; sleep 5; done;
+        cp /etc/livekit.yaml /tmp/livekit.yaml;
+        printf '  domain: %s\n  cert_file: %s\n  key_file: %s\n' ${TURN_DOMAIN} $$D/${TURN_DOMAIN}.crt $$D/${TURN_DOMAIN}.key >> /tmp/livekit.yaml;
+        exec /livekit-server --config /tmp/livekit.yaml
+    ports:
+      - "7881:7881/tcp"
+      - "3478:3478/udp"
+      - "5349:5349/tcp"
+      - "50000-50200:50000-50200/udp"
+
+secrets:
+  stream_ticket_key:
+    file: ./secrets/stream_ticket_key.pem
+
+volumes: { pgdata: {}, uploads: {}, caddy_data: {}, caddy_config: {} }

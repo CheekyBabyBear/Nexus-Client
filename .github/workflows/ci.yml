@@ -128,3 +128,48 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: app-e2e-screenshots, path: '${{ runner.temp }}/shots', if-no-files-found: ignore }
+  deploy:
+    # The production images build, the compose file resolves, and the Caddyfile is valid.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/Dockerfile.server -t nexus-server .
+      - run: docker build -f deploy/Dockerfile.web -t nexus-web .
+      - name: Compose and Caddy config
+        run: |
+          cp deploy/.env.example deploy/.env
+          sed -i 's/^POSTGRES_PASSWORD=/POSTGRES_PASSWORD=ci/; s/^JWT_SECRET=/JWT_SECRET=ci/; s/^LIVEKIT_SECRET=/LIVEKIT_SECRET=ci/' deploy/.env
+          openssl genpkey -algorithm ed25519 -out deploy/secrets/stream_ticket_key.pem
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env config -q
+          docker run --rm -e NEXUS_DOMAIN=nexus.example.com -e LIVEKIT_DOMAIN=voice.example.com -e TURN_DOMAIN=turn.example.com -e ACME_EMAIL=ci@example.com \
+            nexus-web caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  windows-installer:
+    # Builds the agent and the Inno Setup installer on Windows, and parses the PowerShell scripts.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: host-agent/go.sum }
+      - run: go build -o ..\installer\nexus-host-agent.exe .\cmd\nexus-host-agent
+        working-directory: host-agent
+      - run: go test ./...
+        working-directory: host-agent
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          foreach ($f in 'installer/install.ps1', 'installer/uninstall.ps1') {
+            $errs = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs) | Out-Null
+            if ($errs) { $errs | Format-List; throw "$f has syntax errors" }
+          }
+          powershell.exe -NoProfile -Command "foreach (`$f in 'installer/install.ps1','installer/uninstall.ps1') { `$e=`$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path `$f), [ref]`$null, [ref]`$e); if (`$e) { `$e; exit 1 } }"
+      - name: Agent configure smoke test
+        shell: pwsh
+        run: |
+          $cfg = "$env:RUNNER_TEMP\agent.json"
+          'pw' | .\installer\nexus-host-agent.exe configure --config $cfg --sunshine-user nexus --sunshine-password-stdin --public-url https://pc.example.net:8443 --behind-tls-proxy true
+          .\installer\nexus-host-agent.exe configure --config $cfg --show
+          .\installer\nexus-host-agent.exe detect
+      - name: Build installer
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAgentVersion=0.1.0 installer\nexus-host.iss'
+      - uses: actions/upload-artifact@v4
+        with: { name: NEXUS-Host-Setup, path: 'installer/Output/*.exe' }

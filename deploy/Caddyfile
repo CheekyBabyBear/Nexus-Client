@@ -1,0 +1,43 @@
+# NEXUS edge: TLS (automatic Let's Encrypt), the web app, the API/WebSockets, and LiveKit signalling.
+{
+	email {$ACME_EMAIL}
+}
+
+{$NEXUS_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.cloudflare.steamstatic.com https://shared.cloudflare.steamstatic.com https://steamcdn-a.akamaihd.net; media-src 'self' blob:; connect-src 'self' wss://{$NEXUS_DOMAIN} wss://{$LIVEKIT_DOMAIN} https://{$LIVEKIT_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# API, user uploads, the browser WebSocket and the host agents' WebSocket.
+	@api path /api/* /uploads/* /media/* /ws /agent
+	handle @api {
+		reverse_proxy server:4000
+	}
+
+	# The single-page app. Hashed assets are immutable; index.html is never cached.
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# LiveKit signalling (WebSocket). Media goes directly to LiveKit over UDP, or TURN when UDP is blocked.
+{$LIVEKIT_DOMAIN} {
+	reverse_proxy livekit:7880
+}
+
+# Certificate for LiveKit's TURN/TLS listener (loaded from Caddy's storage by the livekit container).
+{$TURN_DOMAIN} {
+	respond "NEXUS TURN" 200
+}

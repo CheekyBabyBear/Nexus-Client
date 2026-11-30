@@ -1,4 +1,6 @@
 // Central configuration, read once from the environment.
+import { readFileSync } from 'node:fs';
+
 function num(name: string, def: number): number {
   const v = process.env[name];
   if (v === undefined || v === '') return def;
@@ -60,7 +62,9 @@ export const config = {
     turnSoonPosition: num('QUEUE_TURN_SOON_POSITION', 1),
   },
   // Ed25519 private key (PKCS8 PEM) used to sign stream tickets for host agents.
-  streamTicketPrivateKey: process.env.STREAM_TICKET_PRIVATE_KEY || '',
+  // Either inline (\n escapes allowed) or STREAM_TICKET_PRIVATE_KEY_FILE pointing at a PEM file / Docker secret.
+  streamTicketPrivateKey: process.env.STREAM_TICKET_PRIVATE_KEY
+    || (process.env.STREAM_TICKET_PRIVATE_KEY_FILE ? readFileSync(process.env.STREAM_TICKET_PRIVATE_KEY_FILE, 'utf8') : ''),
   streamTicketTtlSec: num('STREAM_TICKET_TTL_SEC', 60),
 };
 
