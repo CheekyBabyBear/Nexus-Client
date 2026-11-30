@@ -35,7 +35,7 @@ jobs:
       - run: npm run build -w apps/web
   voice-e2e:
     # Two separate Chromium browsers talk through a real LiveKit SFU.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm i --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: curl -sL https://github.com/livekit/livekit/releases/download/v1.9.1/livekit_1.9.1_linux_amd64.tar.gz | tar xz -C /usr/local/bin livekit-server
       - run: node e2e/voice.e2e.mjs
         env:
