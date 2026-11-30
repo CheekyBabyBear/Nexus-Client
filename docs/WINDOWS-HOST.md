@@ -1,0 +1,112 @@
+# Setting up your Windows gaming PC
+
+This turns your PC into a NEXUS host that friends can queue for and play from a browser,
+one player at a time.
+
+## What gets installed
+
+| Piece | What it does | Reachable from |
+| --- | --- | --- |
+| **Sunshine** | Captures the screen and encodes video with your GPU (NVENC, AMF or Quick Sync), and receives input. | This PC only (`origin_web_ui_allowed = pc`) |
+| **moonlight-web-stream** | A Moonlight client that runs on the PC and re-streams to browsers over WebRTC. A native Moonlight app cannot run inside a web page, so this is what makes browser play possible. | Web server on 127.0.0.1, behind the gateway. WebRTC media goes over UDP. |
+| **nexus-host-agent** | Pairs with NEXUS, follows the queue, starts and stops the one allowed session, applies input permissions, reads the Steam library, and runs the authenticated stream gateway. | Gateway on :8443 (HTTPS, ticket only). Control channel is outbound only. |
+
+Requirements: Windows 10 or 11 (64-bit), a GPU with a hardware encoder, Steam (for Steam mode),
+administrator rights, and a NEXUS account with a PC created in **My PCs**.
+
+## Option A: the installer
+
+1. Download `NEXUS-Host-Setup-x.y.z.exe` (built by CI as the `NEXUS-Host-Setup` artifact).
+2. In NEXUS, open **My PCs**, pick your PC (or **Add a PC**), then **Create pairing code**.
+3. Run the installer. Enter the NEXUS address and the code, and choose how friends reach the PC
+   (see [Reaching the PC](#reaching-the-pc)). A PowerShell window finishes the setup and asks for your
+   Sunshine username and password.
+
+## Option B: the script
+
+```powershell
+# elevated PowerShell, in a folder containing install.ps1 and nexus-host-agent.exe
+Set-ExecutionPolicy -Scope Process Bypass
+.\install.ps1 -Server https://nexus.example.com -Code ABCD-EFGH `
+  -PublicUrl https://pc.example.net:8443 -CertFile C:\certs\pc.pem -KeyFile C:\certs\pc.key
+```
+
+Parameters: `-BehindTlsProxy` (tunnel instead of certificate files), `-GatewayPort 8443`,
+`-StreamerZip <path>` (use a downloaded streamer build), `-SkipSunshine`, `-SkipStreamer`, `-NoStart`.
+
+The script:
+- installs Sunshine with winget (`LizardByte.Sunshine`) and restricts its web UI to this PC;
+- installs the latest moonlight-web-stream Windows release;
+- copies the agent to `C:\Program Files\NEXUS`;
+- stores your Sunshine credentials in `C:\ProgramData\NEXUS\agent.json` (readable only by SYSTEM and
+  Administrators, never sent anywhere);
+- pairs the agent and saves the gateway settings;
+- adds one inbound firewall rule for the gateway port (agent program only) and one UDP rule for the streamer program;
+- registers a scheduled task that starts the agent when you sign in, and starts it.
+
+The agent runs in your signed-in session, not as a service, because Sunshine captures the
+interactive desktop and Steam Big Picture and games must open there. Keep the PC signed in
+(you can lock it; for unattended use, set Windows to sign in automatically).
+
+## Two one-time steps at the PC
+
+1. **Pair the streamer with Sunshine** (Moonlight's own pairing). Open `http://127.0.0.1:8080`, add the
+   host `localhost`, and enter the PIN it shows in Sunshine's web UI (`https://localhost:47990`, PIN tab).
+2. **Lock the streamer to the gateway.** In moonlight-web-stream's config, enable forwarded-header sign-in
+   with the header and user the agent sends (`X-Forwarded-User` and `nexus-player`, configurable with
+   `nexus-host-agent configure`). Keep its web server bound to 127.0.0.1. Set `url_path_prefix` to `/stream`
+   (or change `--streamer-prefix` to match). The exact key names depend on the streamer version, so check its README.
+
+## Reaching the PC
+
+Friends' browsers must reach the gateway over HTTPS:
+
+- **Port forward:** forward TCP 8443 to this PC and use a certificate for a hostname that resolves to
+  your home IP (dynamic DNS plus win-acme works). Pass `-PublicUrl https://pc.example.net:8443 -CertFile -KeyFile`.
+- **Tunnel:** Cloudflare Tunnel, Tailscale Funnel or a reverse proxy terminating TLS and forwarding to
+  `http://<this pc>:8443`. Pass `-PublicUrl https://... -BehindTlsProxy`.
+
+Change it later without reinstalling:
+
+```powershell
+& "C:\Program Files\NEXUS\nexus-host-agent.exe" configure --public-url https://pc.example.net --behind-tls-proxy true
+& "C:\Program Files\NEXUS\nexus-host-agent.exe" configure --show
+schtasks /End /TN "NEXUS Host Agent"; schtasks /Run /TN "NEXUS Host Agent"
+```
+
+## Modes
+
+- **Steam mode:** Big Picture opens when a session starts. The player picks a game from this PC's real Steam
+  library in NEXUS and it launches through Steam. When they quit, Big Picture comes back. When the session
+  ends, that game's processes are closed (unsaved progress can be lost) and Big Picture closes.
+- **Whole PC mode:** the player sees the desktop. They can switch modes without losing their turn.
+
+Some games refuse remote play, virtual controllers or input injection (anti-cheat, DRM, launchers
+that need a sign-in). NEXUS does not bypass that.
+
+## Commands
+
+```
+nexus-host-agent pair --server URL --code CODE
+nexus-host-agent configure [--show] [--sunshine-user U --sunshine-password-stdin] [--public-url https://...]
+                           [--cert F --key F | --behind-tls-proxy true] [--gateway-listen :8443]
+                           [--streamer-url http://127.0.0.1:8080 --streamer-prefix /stream --streamer-exe PATH] [--steam-path DIR]
+nexus-host-agent detect          # GPU encoders, Sunshine, Steam, displays
+nexus-host-agent run             # what the scheduled task runs
+nexus-host-agent autostart install|remove
+```
+
+## Removing
+
+Run `C:\Program Files\NEXUS\setup\uninstall.ps1` or uninstall **NEXUS Host** from Settings > Apps, then
+unpair the PC in **My PCs**. Unpairing in NEXUS also disconnects the agent immediately.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| My PCs says the agent is offline | Is the scheduled task running? Run `nexus-host-agent run` in a terminal to see its log. The PC needs outbound HTTPS to the NEXUS domain. |
+| "Stream gateway is not configured" | `configure --show`: `public` must be an https URL, with certificate files or `behindTlsProxy=true`. |
+| Stream page opens but stays black | Streamer not paired with Sunshine (step 1), or UDP blocked: try another network, or configure TURN in the streamer. |
+| Keyboard or mouse does nothing | The player's access grant may have input turned off. Sunshine credentials in the agent config must be right (`detect` reports Sunshine status). |
+| Game won't launch | It must be fully installed in Steam on this PC. Click **Refresh library** in My PCs. |

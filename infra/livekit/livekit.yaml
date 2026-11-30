@@ -1,0 +1,32 @@
+# Production LiveKit SFU for NEXUS voice chat.
+# Runs on the cloud/VPS, NOT on the Windows gaming PC. Voice media goes browser <-> SFU only.
+port: 7880
+bind_addresses: ["0.0.0.0"]
+log_level: info
+rtc:
+  tcp_port: 7881             # ICE over TCP fallback
+  port_range_start: 50000    # UDP media
+  port_range_end: 50200
+  use_external_ip: true
+  # Opus audio only; keep the SFU lean.
+room:
+  auto_create: true
+  empty_timeout: 300
+  max_participants: 50
+  enabled_codecs:
+    - mime: audio/opus
+    - mime: audio/red
+keys:
+  # Replaced at deploy time from LIVEKIT_KEYS (see docs/DEPLOYMENT.md). Never commit real keys.
+  APIxxxxxxxxxxxx: "replace-with-a-long-random-secret"
+webhook:
+  api_key: APIxxxxxxxxxxxx
+  urls:
+    - https://nexus.example.com/api/voice/webhook
+# Embedded TURN so users behind strict NAT / corporate firewalls / school Chromebook networks can connect.
+turn:
+  enabled: true
+  domain: turn.nexus.example.com
+  tls_port: 5349          # TURN over TLS (put 443 here if you can dedicate an IP to it)
+  udp_port: 3478
+  external_tls: true      # TLS terminated by the reverse proxy / load balancer in front

@@ -1,0 +1,18 @@
+# Local development / CI LiveKit config (insecure keys, no TURN).
+port: 7880
+bind_addresses: ["127.0.0.1"]
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: false
+  node_ip: 127.0.0.1
+room:
+  auto_create: true
+  empty_timeout: 30
+keys:
+  devkey: secret-secret-secret-secret-secret-0123
+webhook:
+  api_key: devkey
+  urls:
+    - http://127.0.0.1:4000/api/voice/webhook
