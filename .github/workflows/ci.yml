@@ -33,7 +33,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build -w apps/web
-      - run: node --test apps/web/src/stream/
+      - run: node --test apps/web/src/stream/quality.test.mjs
   voice-e2e:
     # Two separate Chromium browsers talk through a real LiveKit SFU.
     runs-on: ubuntu-latest
@@ -93,3 +93,38 @@ jobs:
       - run: node e2e/agent.e2e.mjs
         env:
           TEST_DATABASE_URL: postgres://nexus:nexus@localhost:5432/nexus_test
+  app-e2e:
+    # The whole product in two real browsers: UI sign-up, friends, live DMs, groups, LiveKit voice,
+    # PC pairing with the real Go agent, queue/offer/accept, stream ticket, Steam library launch, sign out, phone layout.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexus
+          POSTGRES_PASSWORD: nexus
+          POSTGRES_DB: nexus_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U nexus" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: host-agent/go.sum }
+      - run: npm ci
+      - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Install LiveKit server
+        run: |
+          curl -fsSL -o lk.tgz https://github.com/livekit/livekit/releases/download/v1.9.1/livekit_1.9.1_linux_amd64.tar.gz
+          tar -xzf lk.tgz livekit-server && sudo mv livekit-server /usr/local/bin/
+      - run: node e2e/app.e2e.mjs
+        env:
+          TEST_DATABASE_URL: postgres://nexus:nexus@localhost:5432/nexus_test
+          LIVEKIT_BIN: /usr/local/bin/livekit-server
+          SCREENSHOTS: ${{ runner.temp }}/shots
+          FAIL_SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: app-e2e-screenshots, path: '${{ runner.temp }}/shots', if-no-files-found: ignore }
