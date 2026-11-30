@@ -4,8 +4,9 @@ import { friendsRoutes } from './friends/routes.js';
 import { chatRoutes } from './chat/routes.js';
 import { invitationsRoutes } from './invitations/routes.js';
 import { groupsRoutes } from './groups/routes.js';
+import { voiceRoutes } from './voice/routes.js';
 
 export type Module = (app: FastifyInstance, ctx: Ctx) => Promise<void>;
 
 /** Feature modules, registered in order (later modules may depend on services of earlier ones). */
-export const modules: Module[] = [friendsRoutes, chatRoutes, invitationsRoutes, groupsRoutes];
+export const modules: Module[] = [friendsRoutes, chatRoutes, invitationsRoutes, groupsRoutes, voiceRoutes];

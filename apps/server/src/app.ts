@@ -38,6 +38,14 @@ export async function buildApp(opts: BuildOpts) {
   await app.register(multipart, { limits: { fileSize: config.maxImageBytes, files: 1, fields: 5 } });
   await app.register(rateLimit, { max: config.rateLimit.globalPerMinute, timeWindow: '1 minute' });
 
+  // Accept an empty body with a JSON content type (common for action endpoints like /accept).
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const s = String(body ?? '').trim();
+    if (!s) return done(null, {});
+    try { done(null, JSON.parse(s)); } catch (e) { (e as any).statusCode = 400; done(e as Error, undefined); }
+  });
+
   app.setErrorHandler((err: any, req, reply) => {
     if (err instanceof HttpError) {
       return reply.code(err.status).send({ error: err.code, message: err.message, details: err.details });
