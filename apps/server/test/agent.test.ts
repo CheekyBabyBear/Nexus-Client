@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { generateKeyPairSync, sign, createPublicKey } from 'node:crypto';
+import { generateKeyPairSync, sign, createPublicKey, verify as require_verify_raw } from 'node:crypto';
+const require_verify = (data: Buffer, key: any, sig: Buffer) => require_verify_raw(null, data, key, sig);
 import WebSocket from 'ws';
 import { startServer, register, sleep, type Client } from './helpers.js';
 
@@ -189,5 +190,78 @@ describe('agent connection', () => {
     expect(info.os.length).toBe(120);
     expect(info.evil).toBeUndefined();
     a.ws.close();
+  });
+});
+
+describe('stream tickets', () => {
+  async function playing() {
+    const { owner, host, code } = await hostWithCode();
+    const k = keypair();
+    const r = await pair(code, k.raw);
+    const A = await register(env.base), B = await register(env.base);
+    for (const f of [A, B]) {
+      const fr = await owner.req('POST', '/api/friends/requests', { username: f.username });
+      await f.req('POST', `/api/friends/requests/${fr.body.id}/accept`);
+      await owner.req('POST', `/api/hosts/${host.id}/access`, { userId: f.id, canController: false });
+    }
+    const agent = connect(r.body.deviceId, k.privateKey);
+    await agent.next('welcome');
+    await sleep(50);
+    await A.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'desktop' });
+    await B.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'desktop' });
+    const leaseId = (await A.req('POST', `/api/hosts/${host.id}/queue/offer/accept`)).body.leaseId as string;
+    const start = await agent.next('session.start');
+    return { owner, host, A, B, agent, leaseId, start, streamKey: r.body.streamTicketPublicKey as string };
+  }
+  const verifyTicket = (tok: string, keyB64: string) => {
+    const [v, p, s] = tok.split('.');
+    const pub = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(keyB64, 'base64')]), format: 'der', type: 'spki' });
+    return { ok: require_verify(Buffer.from(`${v}.${p}`), pub, Buffer.from(s, 'base64url')), claims: JSON.parse(Buffer.from(p, 'base64url').toString()) };
+  };
+
+  it('is issued only to the active lease holder, only when the gateway is online, and is signed for that lease', async () => {
+    const { owner, host, A, B, agent, leaseId, start, streamKey } = await playing();
+    const ask = (c: Client, preset = 'eco') => c.req('POST', `/api/hosts/${host.id}/stream/ticket`, { leaseId, preset });
+    expect((await ask(A)).body.error).toBe('session_not_ready'); // agent has not confirmed start yet
+    agent.send({ type: 'session.started', leaseId: start.leaseId, ok: true });
+    await sleep(100);
+    expect((await ask(A)).body.error).toBe('gateway_unavailable'); // agent reported no gateway URL
+    agent.send({ type: 'status', info: { gatewayUrl: 'https://pc.example.net:8443' } });
+    await sleep(100);
+    expect((await ask(B)).status).toBe(403);
+    expect((await ask(owner)).status).toBe(403); // owning the PC does not let you hijack someone's session
+    const r = await ask(A);
+    expect(r.status).toBe(200);
+    expect(r.body.connectUrl.startsWith('https://pc.example.net:8443/nexus/connect?t=v1.')).toBe(true);
+    const tok = decodeURIComponent(r.body.connectUrl.split('t=')[1]);
+    const v = verifyTicket(tok, streamKey);
+    expect(v.ok).toBe(true);
+    expect(v.claims).toMatchObject({ v: 1, host: host.id, lease: leaseId, user: A.id, mode: 'desktop', preset: 'eco', perms: { view: true, input: true, controller: false } });
+    expect(v.claims.exp - v.claims.iat).toBeLessThanOrEqual(60);
+    expect((await env.db.query('SELECT count(*)::int n FROM stream_tickets WHERE lease_id=$1', [leaseId])).rows[0].n).toBe(1);
+    expect((await A.req('POST', `/api/hosts/${host.id}/stream/ticket`, { leaseId, preset: 'ultra' })).status).toBe(400);
+    agent.ws.close();
+  });
+
+  it('the agent keeps the lease alive while the player is connected, but cannot revive a lapsed one', async () => {
+    const { host, A, agent, leaseId, start } = await playing();
+    agent.send({ type: 'session.started', leaseId: start.leaseId, ok: true });
+    await sleep(100);
+    await env.db.query(`UPDATE host_leases SET expires_at = now() + interval '2 seconds' WHERE id=$1`, [leaseId]);
+    agent.send({ type: 'lease.heartbeat', leaseId });
+    await sleep(100);
+    const exp = (await env.db.query('SELECT expires_at FROM host_leases WHERE id=$1', [leaseId])).rows[0].expires_at;
+    expect(new Date(exp).getTime() - Date.now()).toBeGreaterThan(10_000);
+    await env.db.query(`UPDATE host_leases SET state='grace', grace_until=now() + interval '60 seconds' WHERE id=$1`, [leaseId]);
+    agent.send({ type: 'lease.heartbeat', leaseId });
+    await sleep(100);
+    expect((await env.db.query('SELECT state FROM host_leases WHERE id=$1', [leaseId])).rows[0].state).toBe('grace');
+    // The player coming back (asking for a ticket) does end the grace period.
+    agent.send({ type: 'status', info: { gatewayUrl: 'https://pc.example.net' } });
+    await sleep(100);
+    expect((await A.req('POST', `/api/hosts/${host.id}/stream/ticket`, { leaseId })).status).toBe(200);
+    expect((await env.db.query('SELECT state FROM host_leases WHERE id=$1', [leaseId])).rows[0].state).toBe('active');
+    expect(await agent.next('session.resume')).toMatchObject({ leaseId });
+    agent.ws.close();
   });
 });

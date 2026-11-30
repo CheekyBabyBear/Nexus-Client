@@ -32,6 +32,11 @@ type Streamer struct {
 	ForwardedHeader string `json:"forwardedHeader"`
 	// Page the browser lands on after the ticket is accepted (relative to PathPrefix).
 	LandingPath string `json:"landingPath"`
+	// Optional: the agent starts and supervises the streamer process itself, and restarts it after
+	// every session so no WebRTC media can outlive a lease.
+	Exe     string   `json:"exe,omitempty"`
+	Args    []string `json:"args,omitempty"`
+	WorkDir string   `json:"workDir,omitempty"`
 }
 
 type Gateway struct {
@@ -109,8 +114,8 @@ func LoadOrDefault(path string) *Config {
 	return c
 }
 
-// Save writes the config readable only by the current account (the service runs as LocalSystem on Windows;
-// the installer additionally restricts the ACL of %ProgramData%\NEXUS to SYSTEM and Administrators).
+// Save writes the config readable only by the current account. On Windows the installer also
+// restricts the ACL of %ProgramData%\NEXUS to SYSTEM, Administrators and the signed-in owner.
 func (c *Config) Save() error {
 	if c.path == "" {
 		c.path = DefaultPath()

@@ -2,29 +2,130 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/CheekyBabyBear/idk/host-agent/internal/config"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/control"
+	"github.com/CheekyBabyBear/idk/host-agent/internal/gateway"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/session"
+	"github.com/CheekyBabyBear/idk/host-agent/internal/stream"
+	"github.com/CheekyBabyBear/idk/host-agent/internal/sunshine"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/sysinfo"
 )
 
 func steamPath(cfg *config.Config) string { return cfg.Steam.Path }
 
+// gatewayConfigured is true when the browser can reach the gateway over HTTPS.
+func gatewayConfigured(cfg *config.Config) bool {
+	g := cfg.Gateway
+	return g.Listen != "" && strings.HasPrefix(g.PublicURL, "https://") && (g.BehindTLSProxy || (g.CertFile != "" && g.KeyFile != ""))
+}
+
 func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, error) {
 	a := &agent{}
 	h := &handler{a: a}
-	var streamer session.Streamer
-	var gw session.Gateway
-	if simulate {
-		streamer, gw = &session.SimulatedStreamer{}, &session.NopGateway{}
-	} else {
-		return nil, errors.New("real streaming is wired up in the streaming module")
+
+	// The server key that signs stream tickets: from pairing, refreshed from each authenticated welcome.
+	var keyMu sync.Mutex
+	ticketKey, _ := cfg.TicketKey()
+	getKey := func() ed25519.PublicKey { keyMu.Lock(); defer keyMu.Unlock(); return ticketKey }
+	h.onConn = append(h.onConn, func(w control.Welcome) {
+		if b, err := base64.StdEncoding.DecodeString(w.StreamTicketPublicKey); err == nil && len(b) == ed25519.PublicKeySize {
+			keyMu.Lock()
+			ticketKey = ed25519.PublicKey(b)
+			keyMu.Unlock()
+			if cfg.TicketPublicKey != w.StreamTicketPublicKey {
+				cfg.TicketPublicKey = w.StreamTicketPublicKey
+				_ = cfg.Save()
+			}
+		}
+	})
+
+	var gw session.Gateway = &session.NopGateway{}
+	var realGw *gateway.Gateway
+	if gatewayConfigured(cfg) {
+		g, err := gateway.New(gateway.Options{
+			HostID: cfg.HostID, TicketKey: getKey, Upstream: cfg.Streamer.URL, PathPrefix: cfg.Streamer.PathPrefix,
+			LandingPath: cfg.Streamer.LandingPath, ForwardedHeader: cfg.Streamer.ForwardedHeader, ForwardedUser: cfg.Streamer.ForwardedUser,
+			SecureCookie: true,
+		})
+		if err != nil {
+			return nil, err
+		}
+		realGw, gw = g, g
+		srv := g.Server(cfg.Gateway.Listen)
+		go func() {
+			var err error
+			if cfg.Gateway.CertFile != "" {
+				err = srv.ListenAndServeTLS(cfg.Gateway.CertFile, cfg.Gateway.KeyFile)
+			} else {
+				err = srv.ListenAndServe() // TLS terminated by the configured tunnel/proxy
+			}
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("gateway: %v", err)
+			}
+		}()
+		a.extras = append(a.extras, func() { _ = srv.Close() })
+		log.Printf("gateway: listening on %s, public URL %s", cfg.Gateway.Listen, cfg.Gateway.PublicURL)
+	} else if !simulate {
+		return nil, errors.New("the stream gateway is not configured: set gateway.listen, gateway.publicUrl (https) and a certificate or behindTlsProxy")
 	}
-	info := func() any { return sysinfo.Detect(version, steamPath(cfg)) }
+
+	var streamer session.Streamer
+	if simulate {
+		streamer = &session.SimulatedStreamer{}
+	} else {
+		sun, err := sunshine.New(cfg.Sunshine.URL, cfg.Sunshine.Username, cfg.Sunshine.Password)
+		if err != nil {
+			return nil, err
+		}
+		real := &stream.Real{Sunshine: sun, StreamerURL: cfg.Streamer.URL}
+		if cfg.Streamer.Exe != "" {
+			sup := &stream.Supervisor{Exe: cfg.Streamer.Exe, Args: cfg.Streamer.Args, WorkDir: cfg.Streamer.WorkDir}
+			if err := sup.Ensure(); err != nil {
+				return nil, err
+			}
+			real.Supervisor = sup
+			a.extras = append(a.extras, sup.Close)
+		}
+		real.Launcher = newLauncher(cfg, a)
+		streamer = real
+	}
+
+	info := func() any {
+		i := sysinfo.Detect(version, steamPath(cfg))
+		if realGw != nil {
+			i.GatewayURL = strings.TrimRight(cfg.Gateway.PublicURL, "/")
+		}
+		return i
+	}
 	a.client = control.New(cfg, version, info, h)
 	a.mgr = session.NewManager(streamer, gw, a.client.Send)
-	_ = ctx
+
+	// While the player is connected through the gateway, the PC itself vouches for the lease, so a
+	// closed NEXUS tab does not end a live stream.
+	if realGw != nil {
+		go func() {
+			t := time.NewTicker(10 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					if l := a.mgr.Current(); l != nil && realGw.Active() {
+						a.client.Send(map[string]any{"type": "lease.heartbeat", "leaseId": l.LeaseID})
+					}
+				}
+			}
+		}()
+	}
 	return a, nil
 }
