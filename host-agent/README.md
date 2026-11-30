@@ -7,6 +7,7 @@ from the network, and Windows credentials never leave the PC.
 
 ```
 nexus-host-agent pair --server https://nexus.example.com --code ABCD-EFGH
+nexus-host-agent configure --show       # Sunshine, streamer and gateway settings (see docs/WINDOWS-HOST.md)
 nexus-host-agent autostart install      # start at Windows sign-in (scheduled task)
 nexus-host-agent run
 nexus-host-agent detect                 # show detected GPU encoders, Sunshine, Steam, displays

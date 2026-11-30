@@ -68,7 +68,7 @@ Three separately deployable pieces, as requested:
 | Real-time | One authenticated WebSocket per tab (`/ws`), ticket-based auth | Chat, typing, presence, notifications, queue events. |
 | Voice | LiveKit SFU + TURN (UDP 3478, TLS 5349/443) | Production-grade, maintained, Opus, works on Chromebooks/mobile browsers, simulcast not needed for audio. |
 | Streaming | Sunshine → moonlight-web-stream → browser (WebRTC; WebSocket+WebCodecs fallback) | Sunshine does hardware encoding; moonlight-web-stream is a real, maintained Moonlight client that re-streams to browsers over WebRTC. A native Moonlight client cannot run in a web page. |
-| Host agent | Go, single static `.exe`, runs as a Windows service | Tiny footprint on the gaming PC, no runtime to install, cross-compiles from CI. |
+| Host agent | Go, single static `.exe`, started at sign-in by a scheduled task (it must run in the interactive session so Big Picture and games open on the desktop Sunshine captures) | Tiny footprint on the gaming PC, no runtime to install, cross-compiles from CI. |
 | Uploads | Images only, magic-byte check, re-encoded to WebP by `sharp`, size caps, random names | Strips metadata and neutralizes polyglot files. |
 
 ## 4. The one-player host rule
