@@ -218,10 +218,11 @@ async function main() {
   log('✓ sign out');
 
   // Phone-width layout has no horizontal scroll.
-  await A.setViewportSize({ width: 375, height: 800 });
+  await A.setViewportSize({ width: Number(process.env.PHONE_W || 375), height: 800 });
   for (const pg2 of ['', 'friends', 'messages', 'groups', 'queue', 'pcs', 'settings']) {
     await A.goto(`${WEB}/#/${pg2}`); await sleep(250);
     const over = await A.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (over > 1) console.log(await A.evaluate(() => [...document.querySelectorAll("body *")].filter(e => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 12).map(e => e.tagName + "." + e.className + " r=" + Math.round(e.getBoundingClientRect().right))));
     assert.ok(over <= 1, `horizontal scroll on /${pg2} at phone width (${over}px)`);
   }
   await shot(A, '08-mobile');
