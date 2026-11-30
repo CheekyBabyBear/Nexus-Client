@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/CheekyBabyBear/idk/host-agent/internal/config"
@@ -26,6 +27,7 @@ func usage() {
 
 Usage:
   nexus-host-agent pair --server https://nexus.example.com --code ABCD-EFGH
+  nexus-host-agent configure [--sunshine-user U --sunshine-password-stdin] [--public-url https://...] [--show]
   nexus-host-agent run [--simulate-streaming]
   nexus-host-agent detect
   nexus-host-agent autostart install|remove
@@ -42,6 +44,25 @@ func main() {
 		os.Exit(2)
 	}
 	cmd := os.Args[1]
+	if cmd == "configure" {
+		cfgPath := config.DefaultPath()
+		args := os.Args[2:]
+		for i := 0; i < len(args); i++ {
+			if args[i] == "--config" && i+1 < len(args) {
+				cfgPath = args[i+1]
+				args = append(args[:i:i], args[i+2:]...)
+				break
+			} else if strings.HasPrefix(args[i], "--config=") {
+				cfgPath = strings.TrimPrefix(args[i], "--config=")
+				args = append(args[:i:i], args[i+1:]...)
+				break
+			}
+		}
+		if err := configure(cfgPath, args); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	cfgPath := fs.String("config", config.DefaultPath(), "config file")
 	server := fs.String("server", "", "NEXUS server URL (pair)")
