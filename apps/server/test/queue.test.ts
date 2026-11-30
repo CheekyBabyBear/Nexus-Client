@@ -3,9 +3,14 @@ import { startServer, register, connectWs, type Client } from './helpers.js';
 import { buildApp } from '../src/app.js';
 import { config } from '../src/config.js';
 import { createPool } from '../src/db.js';
+import { RecordingAgentBus } from '../src/modules/hosts/routes.js';
 
 let env: Awaited<ReturnType<typeof startServer>>;
-beforeAll(async () => { env = await startServer({ queue: { ...config.queue, rejoinCooldownSec: 60, sweepIntervalMs: 100000000 } } as any); });
+beforeAll(async () => { env = await startServer({ queue: { ...config.queue, rejoinCooldownSec: 60, sweepIntervalMs: 100000000 } } as any);
+  // Simulated agent: records commands; the real Go agent is exercised in e2e/agent.e2e.mjs.
+  const online = env.server.ctx.services.agentOnlineCache as Set<string>;
+  env.server.ctx.services.agentBus = new RecordingAgentBus((id) => online.has(id));
+});
 afterAll(async () => { await env.stop(); });
 
 const svc = () => env.server.ctx.services;
@@ -215,6 +220,7 @@ describe('single-player queue', () => {
     const db2 = createPool();
     const second = await buildApp({ db: db2, config: { ...config, queue: { ...config.queue, sweepIntervalMs: 100000000 } } as any });
     second.ctx.services.agentOnlineCache.add(host.id);
+    second.ctx.services.agentBus = new RecordingAgentBus(() => true);
     try {
       await A.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'steam' });
       const leaseA = await startPlaying(A, host.id);
