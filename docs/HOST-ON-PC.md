@@ -1,0 +1,58 @@
+# Free setup: everything on your own PC
+
+This runs the NEXUS server on your Windows gaming PC at no cost. Nothing uses your real name:
+the public address is `https://nexus-client.<tailnet>.ts.net`, where the tailnet part is the random
+name Tailscale assigns.
+
+| Piece | Runs on | Cost |
+| --- | --- | --- |
+| Web app, API, PostgreSQL | Your PC (Docker Desktop), only on `127.0.0.1:8080` | Free |
+| Public HTTPS address and certificate | Tailscale Funnel | Free |
+| Voice (WebRTC, with TURN) | LiveKit Cloud free plan, **not** your PC | Free |
+| Game streaming | Your PC (Sunshine, browser streamer, host agent) | Free |
+
+## Before you start (one time, about 5 minutes)
+
+1. **Tailscale account:** sign up at https://tailscale.com. Signing in with a GitHub or Microsoft account
+   under any name is fine.
+2. **LiveKit Cloud project:** sign up at https://cloud.livekit.io, create a project named `nexus-client`,
+   then go to **Settings > Keys** and create a key. Keep the WebSocket URL, API key and API secret handy.
+3. **Get the NEXUS code** onto the PC: on GitHub, use **Code > Download ZIP** and unzip it, for example
+   to `C:\nexus-client`.
+
+## Run the setup
+
+Open **PowerShell as administrator**:
+
+```powershell
+cd C:\nexus-client
+Set-ExecutionPolicy -Scope Process Bypass
+.\installer\setup-server-pc.ps1
+```
+
+The script:
+1. Installs or starts Docker Desktop. On a first install, restart Windows, open Docker Desktop once, then run the script again.
+2. Installs Tailscale and names this PC `nexus-client`. A browser window asks you to sign in.
+3. Asks for the LiveKit URL, key and secret.
+4. Generates every secret and saves it in `deploy\.env.pc`, readable only by you and Administrators.
+5. Builds and starts the server.
+6. Publishes it with Tailscale Funnel. The first time, Tailscale may print a link to enable Funnel; click it and run the script again.
+7. Asks for a pairing code so this same PC becomes the gaming host. It runs `install.ps1` with the
+   gateway published on `https://nexus-client.<tailnet>.ts.net:8443`.
+
+Afterwards:
+- In **LiveKit Cloud > Settings > Webhooks**, add `https://nexus-client.<tailnet>.ts.net/api/voice/webhook`.
+- Share `https://nexus-client.<tailnet>.ts.net` with your friends. They create accounts there, and you give them
+  access in **My PCs > Access**.
+- Do the one-time streamer pairing from [WINDOWS-HOST.md](WINDOWS-HOST.md#two-one-time-steps-at-the-pc).
+
+## Good to know
+
+- Keep the PC on and signed in. Docker Desktop and Tailscale start at sign-in, and the server containers restart on their own.
+- Email is off by default (`REQUIRE_EMAIL_VERIFICATION=false`), so password reset emails are not sent. To turn email
+  on later, put a free SMTP account (for example Brevo) in `SMTP_URL` in `deploy\.env.pc`, then run
+  `docker compose -f deploy\docker-compose.pc.yml --env-file deploy\.env.pc up -d`.
+- Game video is WebRTC straight from your PC. On some networks (strict school or office Wi-Fi) it may need UDP
+  port forwarding or a TURN server configured in the streamer. Voice is unaffected, because it uses LiveKit Cloud's TURN.
+- Backups: `docker compose -f deploy\docker-compose.pc.yml --env-file deploy\.env.pc exec -T postgres pg_dump -U nexus nexus > backup.sql`
+- The server and the game share the PC. The server is light (well under 1 GB RAM), but expect a little CPU while friends chat.

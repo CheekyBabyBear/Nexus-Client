@@ -1,0 +1,34 @@
+# NEXUS when the server runs on your own Windows PC.
+# Caddy listens on plain HTTP on 127.0.0.1:8080; Tailscale Funnel provides the public HTTPS address
+# (https://nexus-client.<your-tailnet>.ts.net) and the certificate.
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.cloudflare.steamstatic.com https://shared.cloudflare.steamstatic.com https://steamcdn-a.akamaihd.net; media-src 'self' blob:; connect-src 'self' wss://{$NEXUS_HOST} {$LIVEKIT_CSP}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	@api path /api/* /uploads/* /media/* /ws /agent
+	handle @api {
+		reverse_proxy server:4000
+	}
+
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
+	}
+}
