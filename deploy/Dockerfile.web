@@ -10,4 +10,5 @@ RUN npm run build -w apps/web
 
 FROM caddy:2.10
 COPY --from=build /src/apps/web/dist /srv
-COPY deploy/Caddyfile /etc/caddy/Caddyfile
+ARG CADDYFILE=deploy/Caddyfile
+COPY ${CADDYFILE} /etc/caddy/Caddyfile

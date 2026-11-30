@@ -1,0 +1,57 @@
+# NEXUS server hosted on your own Windows PC (Docker Desktop), exposed through Tailscale Funnel.
+# Set up by installer\setup-server-pc.ps1. Only 127.0.0.1:8080 is opened, and only Tailscale reaches it.
+name: nexus-client
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: nexus
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus"]
+      interval: 5s
+      retries: 20
+
+  server:
+    build: { context: .., dockerfile: deploy/Dockerfile.server }
+    restart: unless-stopped
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://nexus:${POSTGRES_PASSWORD}@postgres:5432/nexus
+      PUBLIC_URL: https://${NEXUS_HOST:?set NEXUS_HOST}
+      ALLOWED_ORIGINS: https://${NEXUS_HOST}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      COOKIE_SECURE: "true"
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-false}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-NEXUS <no-reply@localhost>}
+      UPLOAD_DIR: /data/uploads
+      LIVEKIT_URL: ${LIVEKIT_URL:?set LIVEKIT_URL}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
+      STREAM_TICKET_PRIVATE_KEY_FILE: /run/secrets/stream_ticket_key
+    secrets: [stream_ticket_key]
+    volumes: [uploads:/data/uploads]
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args: { CADDYFILE: deploy/Caddyfile.pc }
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      NEXUS_HOST: ${NEXUS_HOST}
+      LIVEKIT_CSP: ${LIVEKIT_CSP:-}
+    ports: ["127.0.0.1:8080:8080"]
+
+secrets:
+  stream_ticket_key:
+    file: ./secrets/stream_ticket_key.pem
+
+volumes: { pgdata: {}, uploads: {} }

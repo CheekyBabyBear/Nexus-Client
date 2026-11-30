@@ -26,7 +26,8 @@ docs           Architecture, API, security, deployment, Windows host, testing
 
 ## Start here
 
-- Run the cloud side: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- Free, all on your own PC: [docs/HOST-ON-PC.md](docs/HOST-ON-PC.md)
+- Run the cloud side on a VPS: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - Set up the gaming PC: [docs/WINDOWS-HOST.md](docs/WINDOWS-HOST.md)
 - How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - API and realtime events: [docs/API.md](docs/API.md)
