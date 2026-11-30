@@ -265,3 +265,83 @@ describe('stream tickets', () => {
     agent.ws.close();
   });
 });
+
+describe('steam mode', () => {
+  async function setupPlaying(mode: 'steam' | 'desktop' = 'steam') {
+    const { owner, host, code } = await hostWithCode();
+    const k = keypair();
+    const r = await pair(code, k.raw);
+    const A = await register(env.base), C = await register(env.base);
+    for (const f of [A, C]) {
+      const fr = await owner.req('POST', '/api/friends/requests', { username: f.username });
+      await f.req('POST', `/api/friends/requests/${fr.body.id}/accept`);
+      await owner.req('POST', `/api/hosts/${host.id}/access`, { userId: f.id });
+    }
+    const agent = connect(r.body.deviceId, k.privateKey);
+    await agent.next('welcome');
+    await sleep(50);
+    agent.send({ type: 'steam.library', games: [
+      { appId: '620', kind: 'steam', name: 'Portal 2', sizeBytes: 123, lastUpdated: 1700000000 },
+      { appId: '12884901890066571264', kind: 'shortcut', name: 'Minecraft Launcher' },
+      { appId: 'rm -rf', kind: 'steam', name: 'evil' },
+      { appId: '1', kind: 'steam', name: 'x'.repeat(500) },
+    ] });
+    await A.req('POST', `/api/hosts/${host.id}/queue`, { mode });
+    const leaseId = (await A.req('POST', `/api/hosts/${host.id}/queue/offer/accept`)).body.leaseId as string;
+    const start = await agent.next('session.start');
+    agent.send({ type: 'session.started', leaseId: start.leaseId, ok: true });
+    await sleep(100);
+    return { owner, host, A, C, agent, leaseId };
+  }
+
+  it('syncs the library from the agent, validates it, and shows it only to users with access', async () => {
+    const { host, A, agent } = await setupPlaying();
+    const g = await A.req('GET', `/api/hosts/${host.id}/games`);
+    expect(g.status).toBe(200);
+    expect(g.body.games.map((x: any) => x.name)).toEqual(['Minecraft Launcher', 'Portal 2']);
+    expect(g.body.games[1].artwork.portrait).toContain('/steam/apps/620/');
+    expect(g.body.games[0].artwork).toBeNull();
+    expect(g.body.games[0].appId).toBe('12884901890066571264'); // 64-bit ids survive as strings
+    expect((await A.req('GET', `/api/hosts/${host.id}/games?q=port`)).body.games).toHaveLength(1);
+    const stranger = await register(env.base);
+    expect((await stranger.req('GET', `/api/hosts/${host.id}/games`)).status).toBe(404);
+    agent.ws.close();
+  });
+
+  it('only the lease holder can launch, only games from the library, only in Steam mode', async () => {
+    const { owner, host, A, C, agent, leaseId } = await setupPlaying();
+    expect((await C.req('POST', `/api/hosts/${host.id}/games/620/launch`, { leaseId })).status).toBe(403);
+    expect((await owner.req('POST', `/api/hosts/${host.id}/games/620/launch`, { leaseId })).status).toBe(403);
+    expect((await A.req('POST', `/api/hosts/${host.id}/games/999/launch`, { leaseId })).status).toBe(404);
+    expect((await A.req('POST', `/api/hosts/${host.id}/games/620;calc/launch`, { leaseId })).status).toBe(400);
+    const r = await A.req('POST', `/api/hosts/${host.id}/games/620/launch`, { leaseId });
+    expect(r.status).toBe(200);
+    expect(await agent.next('steam.launch')).toMatchObject({ leaseId, appId: '620' });
+
+    // Game reported by the agent shows in the holder's presence and on the host.
+    agent.send({ type: 'steam.game', leaseId, appId: '620', name: 'Portal 2' });
+    await sleep(150);
+    expect((await env.db.query('SELECT game FROM user_presence WHERE user_id=$1', [A.id])).rows[0].game).toBe('Portal 2');
+    expect((await A.req('GET', `/api/hosts/${host.id}/games`)).body.currentGame.name).toBe('Portal 2');
+
+    expect((await A.req('POST', `/api/hosts/${host.id}/steam/bigpicture`, { leaseId })).status).toBe(200);
+    expect(await agent.next('steam.bigpicture')).toMatchObject({ leaseId });
+
+    // Switch to Whole PC within the same turn: launches are refused there.
+    expect((await C.req('POST', `/api/hosts/${host.id}/session/mode`, { leaseId, mode: 'desktop' })).status).toBe(403);
+    expect((await A.req('POST', `/api/hosts/${host.id}/session/mode`, { leaseId, mode: 'desktop' })).body.mode).toBe('desktop');
+    expect(await agent.next('session.mode')).toMatchObject({ leaseId, mode: 'desktop' });
+    expect((await A.req('POST', `/api/hosts/${host.id}/games/620/launch`, { leaseId })).body.error).toBe('wrong_mode');
+    expect((await env.db.query(`SELECT count(*)::int n FROM host_leases WHERE host_id=$1 AND state <> 'ended'`, [host.id])).rows[0].n).toBe(1);
+
+    // Owner disables Whole PC: switching to it is refused.
+    await env.db.query('UPDATE hosts SET steam_enabled=false WHERE id=$1', [host.id]);
+    expect((await A.req('POST', `/api/hosts/${host.id}/session/mode`, { leaseId, mode: 'steam' })).body.error).toBe('mode_disabled');
+
+    // Ending the session clears the game from presence.
+    await A.req('POST', `/api/hosts/${host.id}/session/end`);
+    await sleep(100);
+    expect((await env.db.query('SELECT game FROM user_presence WHERE user_id=$1', [A.id])).rows[0].game).toBeNull();
+    agent.ws.close();
+  });
+});

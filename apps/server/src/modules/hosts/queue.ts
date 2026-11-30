@@ -140,6 +140,7 @@ export function queueService(ctx: Ctx) {
     }
     if (lease.state === 'ending') return;
     await c.query(`UPDATE host_leases SET state='ending', ending_since=now(), end_reason=coalesce(end_reason,$2) WHERE id=$1`, [lease.id, reason]);
+    if (lease.user_id) after.push(() => ctx.services.setGame?.(lease.user_id, null)); // they are no longer playing
     const delivered = agent().send(host.id, { type: 'session.stop', leaseId: lease.id, reason });
     if (!delivered) {
       // Agent is offline, so no stream can be running. It will reconcile to "no lease" when it reconnects.

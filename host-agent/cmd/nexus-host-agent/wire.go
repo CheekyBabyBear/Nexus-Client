@@ -78,9 +78,14 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 		return nil, errors.New("the stream gateway is not configured: set gateway.listen, gateway.publicUrl (https) and a certificate or behindTlsProxy")
 	}
 
+	steamL := newSteam(cfg, simulate)
 	var streamer session.Streamer
 	if simulate {
-		streamer = &session.SimulatedStreamer{}
+		if steamL != nil {
+			streamer = &simWithLauncher{SimulatedStreamer: &session.SimulatedStreamer{}, l: steamL}
+		} else {
+			streamer = &session.SimulatedStreamer{}
+		}
 	} else {
 		sun, err := sunshine.New(cfg.Sunshine.URL, cfg.Sunshine.Username, cfg.Sunshine.Password)
 		if err != nil {
@@ -95,7 +100,9 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 			real.Supervisor = sup
 			a.extras = append(a.extras, sup.Close)
 		}
-		real.Launcher = newLauncher(cfg, a)
+		if steamL != nil {
+			real.Launcher = steamL
+		}
 		streamer = real
 	}
 
@@ -108,6 +115,11 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 	}
 	a.client = control.New(cfg, version, info, h)
 	a.mgr = session.NewManager(streamer, gw, a.client.Send)
+	if steamL != nil {
+		mod, onConn := steamModule(ctx, a, steamL)
+		h.modules = append(h.modules, mod)
+		h.onConn = append(h.onConn, onConn)
+	}
 
 	// While the player is connected through the gateway, the PC itself vouches for the lease, so a
 	// closed NEXUS tab does not end a live stream.
