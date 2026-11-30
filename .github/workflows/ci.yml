@@ -56,3 +56,39 @@ jobs:
       - run: node e2e/voice.e2e.mjs
         env:
           TEST_DATABASE_URL: postgres://nexus:nexus@localhost:5432/nexus_test
+  host-agent:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: host-agent } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: host-agent/go.sum }
+      - run: go vet ./...
+      - run: go test ./...
+      - run: GOOS=windows GOARCH=amd64 go vet ./...
+      - run: GOOS=windows GOARCH=amd64 go build -o nexus-host-agent.exe ./cmd/nexus-host-agent
+      - uses: actions/upload-artifact@v4
+        with: { name: nexus-host-agent-windows-amd64, path: host-agent/nexus-host-agent.exe }
+  agent-e2e:
+    # The real Go agent against the real server: pairing, key auth, queue/lease handover, revocation.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexus
+          POSTGRES_PASSWORD: nexus
+          POSTGRES_DB: nexus_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U nexus" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: host-agent/go.sum }
+      - run: npm ci
+      - run: node e2e/agent.e2e.mjs
+        env:
+          TEST_DATABASE_URL: postgres://nexus:nexus@localhost:5432/nexus_test

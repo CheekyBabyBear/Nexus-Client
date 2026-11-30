@@ -8,8 +8,9 @@ import { voiceRoutes } from './voice/routes.js';
 import { presenceRoutes } from './presence/routes.js';
 import { notificationsRoutes } from './notifications/routes.js';
 import { hostsRoutes } from './hosts/routes.js';
+import { agentRoutes } from './agent/routes.js';
 
 export type Module = (app: FastifyInstance, ctx: Ctx) => Promise<void>;
 
 /** Feature modules, registered in order (later modules may depend on services of earlier ones). */
-export const modules: Module[] = [notificationsRoutes, friendsRoutes, chatRoutes, invitationsRoutes, groupsRoutes, voiceRoutes, presenceRoutes, hostsRoutes];
+export const modules: Module[] = [notificationsRoutes, friendsRoutes, chatRoutes, invitationsRoutes, groupsRoutes, voiceRoutes, presenceRoutes, hostsRoutes, agentRoutes];

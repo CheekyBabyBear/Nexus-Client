@@ -26,6 +26,8 @@ export const config = {
   databaseUrl: str('DATABASE_URL', 'postgres://nexus:nexus@localhost:5432/nexus'),
   // Public URL of the web app, used in emails and for Origin checks.
   publicUrl: str('PUBLIC_URL', 'http://localhost:5173'),
+  // URL the Windows host agent uses to reach this API (defaults to PUBLIC_URL when served behind the same domain).
+  publicApiUrl: process.env.PUBLIC_API_URL || undefined as string | undefined,
   allowedOrigins: str('ALLOWED_ORIGINS', 'http://localhost:5173').split(',').map(s => s.trim()).filter(Boolean),
   // Secret for signing access tokens. Must be long and random in production.
   jwtSecret: str('JWT_SECRET', isProd ? undefined : 'dev-only-insecure-secret-change-me-0123456789'),
