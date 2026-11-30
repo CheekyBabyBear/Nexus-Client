@@ -1,0 +1,13 @@
+{
+  "name": "nexus",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/web", "apps/server"],
+  "scripts": {
+    "dev:web": "npm run dev -w apps/web",
+    "dev:server": "npm run dev -w apps/server",
+    "build": "npm run build -w apps/server && npm run build -w apps/web",
+    "test": "npm test -w apps/server"
+  },
+  "engines": { "node": ">=20" }
+}
