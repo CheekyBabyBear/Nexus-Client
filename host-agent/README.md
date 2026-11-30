@@ -18,3 +18,18 @@ nexus-host-agent detect                 # show detected GPU encoders, Sunshine, 
 - `--simulate-streaming` runs the protocol without Sunshine. It is used by `e2e/agent.e2e.mjs`.
 
 Build: `go build ./cmd/nexus-host-agent` (Windows: `GOOS=windows GOARCH=amd64 go build ...`).
+
+## Steam Gaming Mode and Whole PC Mode
+
+- The library is read from this PC's Steam install: every library folder in `libraryfolders.vdf`,
+  fully installed apps from `appmanifest_*.acf` (tools and runtimes skipped), and non-Steam
+  shortcuts from `userdata/*/config/shortcuts.vdf`. Nothing is hardcoded. Install paths stay on the PC.
+- Only the current player, in Steam mode, can launch a game, and only one from that library.
+  Games start through `steam.exe steam://rungameid/<id>` (no shell). Big Picture opens at the start of a
+  Steam session, comes back when a game exits, and closes when the session ends.
+- When a session ends, the running Steam game's processes (inside `steamapps/common/<game>`) are closed.
+  Unsaved progress can be lost, as when quitting a game abruptly. Non-Steam shortcuts are not force-closed.
+- The running game comes from Steam's `RunningAppID` and is shown in the player's presence.
+- Whole PC Mode streams the desktop. The player can switch between the two modes without losing their turn.
+- Some games refuse to run under remote play or virtual input (anti-cheat, DRM, launchers that need a
+  sign-in). That is up to each game; NEXUS does not try to bypass it.

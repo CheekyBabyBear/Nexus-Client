@@ -112,6 +112,16 @@ async function main() {
     gateway: { listen: `127.0.0.1:${GW_PORT}`, publicUrl: `https://127.0.0.1:${GW_PORT}`, certFile: path.join(tmp, 'gw.crt'), keyFile: path.join(tmp, 'gw.key') },
     streamer: { url: `http://127.0.0.1:${STREAMER_PORT}`, pathPrefix: '/stream', landingPath: '/', forwardedUser: 'nexus-player', forwardedHeader: 'X-Forwarded-User' },
   });
+  // A Steam install with a real library layout (two library folders, an installed game, a partial download).
+  const steamRoot = path.join(tmp, 'Steam'), lib2 = path.join(tmp, 'SteamLibrary');
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(path.join(steamRoot, 'steamapps'), { recursive: true }); mkdirSync(path.join(lib2, 'steamapps'), { recursive: true });
+  writeFileSync(path.join(steamRoot, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"\n{\n "0" { "path" "${steamRoot}" }\n "1" { "path" "${lib2}" }\n}\n`);
+  const acf = (id, name, flags) => `"AppState"\n{\n "appid" "${id}"\n "name" "${name}"\n "StateFlags" "${flags}"\n "installdir" "${name}"\n "SizeOnDisk" "1000"\n}\n`;
+  writeFileSync(path.join(steamRoot, 'steamapps', 'appmanifest_620.acf'), acf(620, 'Portal 2', 4));
+  writeFileSync(path.join(lib2, 'steamapps', 'appmanifest_570.acf'), acf(570, 'Dota 2', 4));
+  writeFileSync(path.join(lib2, 'steamapps', 'appmanifest_730.acf'), acf(730, 'Counter-Strike 2', 1026));
+  saved.steam = { path: steamRoot };
   writeFileSync(cfg, JSON.stringify(saved, null, 2), { mode: 0o600 });
 
   // 2. Run the agent; the host goes online.
@@ -154,6 +164,26 @@ async function main() {
   assert.equal(first, 'hello nexus-player');
   const wsClosed = new Promise(r => ws.once('close', r));
   log('✓ stream ticket -> TLS gateway -> streamer works (cookie bound, header injected, single use, WebSocket proxied)');
+
+  // 3c. Steam Gaming Mode through the real agent (Steam itself simulated: URIs are logged, the running game is read from a file).
+  const lib = await until(async () => { const g = await api('GET', `/api/hosts/${host.id}/games`, null, A.accessToken); return g.games.length === 2 && g; }, 'library synced');
+  assert.deepEqual(lib.games.map(g => g.name), ['Dota 2', 'Portal 2']);
+  assert.match(agent.output(), /simulated steam: open steam:\/\/open\/bigpicture/);
+  await assert.rejects(api('POST', `/api/hosts/${host.id}/games/730/launch`, { leaseId: leaseA }, A.accessToken), /404/);
+  await assert.rejects(api('POST', `/api/hosts/${host.id}/games/620/launch`, { leaseId: leaseA }, B.accessToken), /403/);
+  await api('POST', `/api/hosts/${host.id}/games/620/launch`, { leaseId: leaseA }, A.accessToken);
+  await until(() => /open steam:\/\/rungameid\/620/.test(agent.output()), 'agent launched Portal 2');
+  writeFileSync(path.join(steamRoot, 'nexus-sim-running'), '620');
+  await until(async () => (await db.query('SELECT game FROM user_presence WHERE user_id=$1', [A.user.id])).rows[0]?.game === 'Portal 2', 'presence shows Portal 2');
+  const bpBefore = agent.output().match(/open steam:\/\/open\/bigpicture/g).length;
+  writeFileSync(path.join(steamRoot, 'nexus-sim-running'), '0');
+  await until(() => agent.output().match(/open steam:\/\/open\/bigpicture/g).length > bpBefore, 'returned to Big Picture after the game exited');
+  await until(async () => (await db.query('SELECT game FROM user_presence WHERE user_id=$1', [A.user.id])).rows[0]?.game === null, 'presence cleared');
+  await api('POST', `/api/hosts/${host.id}/session/mode`, { leaseId: leaseA, mode: 'desktop' }, A.accessToken);
+  await until(() => /open steam:\/\/close\/bigpicture/.test(agent.output()), 'switched to Whole PC');
+  await assert.rejects(api('POST', `/api/hosts/${host.id}/games/620/launch`, { leaseId: leaseA }, A.accessToken), /wrong_mode/);
+  await api('POST', `/api/hosts/${host.id}/session/mode`, { leaseId: leaseA, mode: 'steam' }, A.accessToken);
+  log('✓ Steam library synced from disk; launch limited to the holder and installed games; game shown in presence; back to Big Picture on exit; Steam ⇄ Whole PC in one turn');
 
   // 4. A ends; the next offer only comes after the agent confirms cleanup.
   await api('POST', `/api/hosts/${host.id}/session/end`, null, A.accessToken);
