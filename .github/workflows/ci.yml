@@ -33,6 +33,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build -w apps/web
+      - run: node --test apps/web/src/stream/
   voice-e2e:
     # Two separate Chromium browsers talk through a real LiveKit SFU.
     runs-on: ubuntu-latest

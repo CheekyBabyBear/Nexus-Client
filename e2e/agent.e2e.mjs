@@ -7,7 +7,9 @@
 // PostgreSQL (TEST_DATABASE_URL) and Go.   node e2e/agent.e2e.mjs
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +18,16 @@ import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API_PORT = 4101, API = `http://127.0.0.1:${API_PORT}`;
+const GW_PORT = 8743, STREAMER_PORT = 8781, GW = `https://127.0.0.1:${GW_PORT}`;
+// The gateway uses a throwaway self-signed certificate in this test only.
+function gwGet(url, cookie) {
+  return new Promise((res, rej) => {
+    const r = https.get(url, { rejectUnauthorized: false, headers: { ...(cookie ? { cookie } : {}), 'x-forwarded-user': 'admin' } }, (m) => {
+      let b = ''; m.on('data', d => b += d); m.on('end', () => res({ status: m.statusCode, headers: m.headers, body: b }));
+    });
+    r.on('error', rej);
+  });
+}
 const DB = process.env.TEST_DATABASE_URL || 'postgres://nexus:nexus@localhost:5432/nexus_test';
 const procs = [];
 const log = (...a) => console.log('[agent-e2e]', ...a);
@@ -87,6 +99,21 @@ async function main() {
   assert.throws(() => execFileSync(bin, ['pair', '--config', path.join(tmp, 'x.json'), '--server', API, '--code', code], { stdio: 'pipe' }), 'a code works once');
   log('✓ paired; code is single-use; only the public key is on the server');
 
+  // A stand-in for moonlight-web-stream on 127.0.0.1 (HTTP + WebSocket signaling), and a real TLS gateway in front.
+  const { WebSocketServer, WebSocket } = require(path.join(root, 'node_modules/ws'));
+  const seen = [];
+  const fake = http.createServer((req, res) => { seen.push({ url: req.url, user: req.headers['x-forwarded-user'], cookie: req.headers.cookie ?? '' }); res.end(`streamer page for ${req.headers['x-forwarded-user']}`); });
+  const fakeWss = new WebSocketServer({ server: fake });
+  fakeWss.on('connection', (ws, req) => { ws.send(`hello ${req.headers['x-forwarded-user']}`); ws.on('message', m => ws.send(String(m))); });
+  await new Promise(r => fake.listen(STREAMER_PORT, '127.0.0.1', r));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1', '-subj', '/CN=127.0.0.1',
+    '-keyout', path.join(tmp, 'gw.key'), '-out', path.join(tmp, 'gw.crt')], { stdio: 'ignore' });
+  Object.assign(saved, {
+    gateway: { listen: `127.0.0.1:${GW_PORT}`, publicUrl: `https://127.0.0.1:${GW_PORT}`, certFile: path.join(tmp, 'gw.crt'), keyFile: path.join(tmp, 'gw.key') },
+    streamer: { url: `http://127.0.0.1:${STREAMER_PORT}`, pathPrefix: '/stream', landingPath: '/', forwardedUser: 'nexus-player', forwardedHeader: 'X-Forwarded-User' },
+  });
+  writeFileSync(cfg, JSON.stringify(saved, null, 2), { mode: 0o600 });
+
   // 2. Run the agent; the host goes online.
   assert.equal((await qs(A)).status, 'offline');
   let agent = start('agent', bin, ['run', '--config', cfg, '--simulate-streaming']);
@@ -105,8 +132,34 @@ async function main() {
   assert.equal(s.me.position, 1);
   log('✓ agent confirmed session.start; A is the one active player, B waits at position 1');
 
+  // 3b. The real stream path: ticket from the server -> agent gateway -> local streamer.
+  const leaseA = s.activePlayer.leaseId ?? (await db.query(`SELECT id FROM host_leases WHERE user_id=$1 AND state='active'`, [A.user.id])).rows[0].id;
+  await assert.rejects(api('POST', `/api/hosts/${host.id}/stream/ticket`, { leaseId: leaseA }, B.accessToken), /403/);
+  const t = await api('POST', `/api/hosts/${host.id}/stream/ticket`, { leaseId: leaseA, preset: 'eco' }, A.accessToken);
+  assert.ok(t.connectUrl.startsWith(GW + '/nexus/connect?t='));
+  assert.equal((await gwGet(GW + '/stream/')).status, 401, 'no cookie, no stream');
+  const conn = await gwGet(t.connectUrl);
+  assert.equal(conn.status, 303);
+  assert.equal(conn.headers.location, '/stream/?nexus_preset=eco');
+  const cookie = conn.headers['set-cookie'][0].split(';')[0];
+  assert.match(conn.headers['set-cookie'][0], /HttpOnly/i);
+  assert.match(conn.headers['set-cookie'][0], /Secure/i);
+  const pageRes = await gwGet(GW + '/stream/', cookie);
+  assert.equal(pageRes.status, 200);
+  assert.equal(pageRes.body, 'streamer page for nexus-player', 'spoofed identity header replaced');
+  assert.ok(!seen.at(-1).cookie.includes('nexus_gw'), 'gateway cookie not forwarded to the streamer');
+  assert.equal((await gwGet(t.connectUrl)).status, 401, 'ticket is single use');
+  const ws = new WebSocket(GW.replace('https', 'wss') + '/stream/ws', { rejectUnauthorized: false, headers: { cookie } });
+  const first = await new Promise((res, rej) => { ws.once('message', m => res(String(m))); ws.once('error', rej); });
+  assert.equal(first, 'hello nexus-player');
+  const wsClosed = new Promise(r => ws.once('close', r));
+  log('✓ stream ticket -> TLS gateway -> streamer works (cookie bound, header injected, single use, WebSocket proxied)');
+
   // 4. A ends; the next offer only comes after the agent confirms cleanup.
   await api('POST', `/api/hosts/${host.id}/session/end`, null, A.accessToken);
+  await Promise.race([wsClosed, sleep(5000).then(() => { throw new Error('stream WebSocket survived the end of the session'); })]);
+  assert.equal((await gwGet(GW + '/stream/', cookie)).status, 401, 'cookie dead after session end');
+  log('✓ ending the session dropped the live stream connection and the cookie');
   s = await until(async () => { const s = await qs(B); return s.me.lease?.state === 'offered' && s; }, 'B offered after cleanup');
   const ended = (await db.query(`SELECT state, cleanup FROM host_leases WHERE user_id=$1 AND host_id=$2`, [A.user.id, host.id])).rows[0];
   assert.equal(ended.state, 'ended');
@@ -140,6 +193,7 @@ async function main() {
   log('✓ revoked device disconnected and cannot reconnect');
 
   await db.end();
+  fake.close();
   log('ALL AGENT CHECKS PASSED');
   void server;
 }
