@@ -13,7 +13,8 @@
       No domain, no router port forwarding. The tailnet name is Tailscale's random one, not your name.
     - Voice uses LiveKit Cloud's free plan, so voice never runs on this PC.
     - Optionally pairs this same PC as the gaming host (runs install.ps1), with the stream gateway
-      published on https://nexus-client.<your-tailnet>.ts.net:8443.
+      published on the same address under /nexus and /stream (port 443, so it works on school and
+      office Wi-Fi that blocks other ports).
 
   You need, once: a free Tailscale account and a free LiveKit Cloud project (any username works,
   nothing has to use your real name).
@@ -152,7 +153,11 @@ Ok 'Server is up.'
 Step 'Publishing with Tailscale Funnel'
 & $ts funnel --bg $WebPort
 if ($LASTEXITCODE -ne 0) { throw 'Tailscale Funnel failed. Open the link it printed to enable Funnel for your tailnet, then rerun.' }
-if (-not $SkipHostPairing) { & $ts funnel --bg --https=8443 "http://127.0.0.1:$GatewayLocalPort" }
+if (-not $SkipHostPairing) {
+  # The stream gateway shares port 443 under two paths. Tailscale strips the mount path, so the target repeats it.
+  & $ts funnel --bg --set-path /nexus "http://127.0.0.1:$GatewayLocalPort/nexus"
+  & $ts funnel --bg --set-path /stream "http://127.0.0.1:$GatewayLocalPort/stream"
+}
 $publicUrl = "https://$hostName"
 Ok "NEXUS is live at $publicUrl"
 
@@ -171,9 +176,9 @@ if (-not $SkipHostPairing) {
   $code = (Read-Host '    Pairing code (or press Enter to skip for now)').Trim()
   if ($code) {
     & (Join-Path $PSScriptRoot 'install.ps1') -Server "http://127.0.0.1:$WebPort" -Code $code `
-      -PublicUrl "https://$($hostName):8443" -BehindTlsProxy -GatewayPort $GatewayLocalPort
+      -PublicUrl "https://$hostName" -BehindTlsProxy -GatewayPort $GatewayLocalPort -WebSocketOnly
   } else {
-    Write-Host "    Later: .\installer\install.ps1 -Server http://127.0.0.1:$WebPort -Code XXXX-XXXX -PublicUrl https://$($hostName):8443 -BehindTlsProxy -GatewayPort $GatewayLocalPort"
+    Write-Host "    Later: .\installer\install.ps1 -Server http://127.0.0.1:$WebPort -Code XXXX-XXXX -PublicUrl https://$hostName -BehindTlsProxy -GatewayPort $GatewayLocalPort -WebSocketOnly"
   }
 }
 

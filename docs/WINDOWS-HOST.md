@@ -32,7 +32,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 ```
 
 Parameters: `-BehindTlsProxy` (tunnel instead of certificate files), `-GatewayPort 8443`,
-`-StreamerZip <path>` (use a downloaded streamer build), `-SkipSunshine`, `-SkipStreamer`, `-NoStart`.
+`-StreamerZip <path>` (use a downloaded streamer build), `-StreamerPort 8090`, `-WebSocketOnly`, `-SkipSunshine`, `-SkipStreamer`, `-NoStart`.
 
 The script:
 - installs Sunshine with winget (`LizardByte.Sunshine`) and restricts its web UI to this PC;
@@ -50,12 +50,28 @@ interactive desktop and Steam Big Picture and games must open there. Keep the PC
 
 ## Two one-time steps at the PC
 
-1. **Pair the streamer with Sunshine** (Moonlight's own pairing). Open `http://127.0.0.1:8080`, add the
-   host `localhost`, and enter the PIN it shows in Sunshine's web UI (`https://localhost:47990`, PIN tab).
-2. **Lock the streamer to the gateway.** In moonlight-web-stream's config, enable forwarded-header sign-in
-   with the header and user the agent sends (`X-Forwarded-User` and `nexus-player`, configurable with
-   `nexus-host-agent configure`). Keep its web server bound to 127.0.0.1. Set `url_path_prefix` to `/stream`
-   (or change `--streamer-prefix` to match). The exact key names depend on the streamer version, so check its README.
+`install.ps1` does both of these. Only typing the PIN is up to you. Do them by hand only if it reports a problem.
+
+1. **Lock the streamer to the gateway.** In the streamer's `server\config.json`, set `web_server.bind_address`
+   to `127.0.0.1:8090`, `web_server.url_path_prefix` to `/stream`, and `web_server.forwarded_header` to
+   `{ "username_header": "X-Forwarded-User", "auto_create_missing_user": true, "ignore_case": false }`.
+   Keep port 8090: 8080 is taken by the NEXUS web app when the server runs on the same PC.
+2. **Pair the streamer with Sunshine** (Moonlight's own pairing), as the user the gateway signs in as, so
+   NEXUS sessions see the paired PC:
+   ```powershell
+   $h = @{ 'X-Forwarded-User' = 'nexus-player' }
+   Invoke-RestMethod -Method Post http://127.0.0.1:8090/stream/api/host -Headers $h -ContentType application/json -Body '{"address":"127.0.0.1","http_port":null}'
+   ```
+   Then `POST /stream/api/pair` with `{"host_id": <id>}`. The first line of its reply is the PIN. Enter it in
+   Sunshine's web UI (`https://localhost:47990`, PIN tab). Use `127.0.0.1`, not `localhost`: the streamer may
+   resolve `localhost` to IPv6, which Sunshine refuses unless `address_family = both`.
+
+**Apollo** (a Sunshine fork) works too. The installer uses it if it's already installed. Install Apollo with its
+official installer from GitHub, not winget, since the winget package installs per user and fails in an admin shell.
+
+**School or office Wi-Fi:** these networks often block UDP, which the fast WebRTC video needs. Pass
+`-WebSocketOnly` so the stream uses WebSockets over HTTPS. It loads right away and works almost anywhere,
+with a little more delay.
 
 ## Reaching the PC
 
@@ -94,7 +110,7 @@ that need a sign-in). NEXUS does not bypass that.
 nexus-host-agent pair --server URL --code CODE
 nexus-host-agent configure [--show] [--sunshine-user U --sunshine-password-stdin] [--public-url https://...]
                            [--cert F --key F | --behind-tls-proxy true] [--gateway-listen :8443]
-                           [--streamer-url http://127.0.0.1:8080 --streamer-prefix /stream --streamer-exe PATH] [--steam-path DIR]
+                           [--streamer-url http://127.0.0.1:8090 --streamer-prefix /stream --streamer-exe PATH] [--steam-path DIR]
 nexus-host-agent detect          # GPU encoders, Sunshine, Steam, displays
 nexus-host-agent run             # what the scheduled task runs
 nexus-host-agent autostart install|remove
