@@ -38,13 +38,16 @@ The script:
 5. Builds and starts the server.
 6. Publishes it with Tailscale Funnel. The first time, Tailscale may print a link to enable Funnel; click it and run the script again.
 7. Asks for a pairing code so this same PC becomes the gaming host. It runs `install.ps1` with the
-   gateway published on `https://nexus-client.<tailnet>.ts.net:8443`.
+   gateway published on the same address under `/nexus` and `/stream`. Everything uses port 443, so it works on
+   school and office Wi-Fi, and the stream uses WebSockets because those networks block UDP. It then pairs the
+   streamer with Sunshine: type the PIN it shows into Sunshine's web UI (PIN tab).
 
 Afterwards:
 - In **LiveKit Cloud > Settings > Webhooks**, add `https://nexus-client.<tailnet>.ts.net/api/voice/webhook`.
 - Share `https://nexus-client.<tailnet>.ts.net` with your friends. They create accounts there, and you give them
   access in **My PCs > Access**.
-- Do the one-time streamer pairing from [WINDOWS-HOST.md](WINDOWS-HOST.md#two-one-time-steps-at-the-pc).
+- If the streamer pairing was skipped, see [WINDOWS-HOST.md](WINDOWS-HOST.md#two-one-time-steps-at-the-pc).
+- Test the stream from another device. On the PC itself, the streamed mouse and your real mouse fight each other.
 
 ## Good to know
 
