@@ -76,6 +76,22 @@ try {
     }
   } catch { Warn "Could not update LIVEKIT_CSP in deploy\.env.pc ($($_.Exception.Message)). Run start.ps1 as administrator once." }
 
+  # The site must know the address Tailscale Funnel serves it on; otherwise the server refuses the
+  # browser's live-updates connection (and voice ringing) as coming from the wrong origin.
+  try {
+    $tsExe = (Get-Command tailscale -ErrorAction SilentlyContinue).Source
+    if (-not $tsExe) { $tsExe = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }
+    if (Test-Path -LiteralPath $tsExe) {
+      $dns = ((& $tsExe status --json | ConvertFrom-Json).Self.DNSName).TrimEnd('.')
+      $lines = Get-Content -LiteralPath $envFile
+      $cur = ($lines | Where-Object { $_ -match '^NEXUS_HOST=' } | Select-Object -First 1) -replace '^NEXUS_HOST=', ''
+      if ($dns -and $cur -and $dns -ne $cur) {
+        Set-Content -LiteralPath $envFile -Value ($lines | ForEach-Object { if ($_ -match '^NEXUS_HOST=') { "NEXUS_HOST=$dns" } else { $_ } }) -Encoding ascii
+        Ok "Site address updated to $dns (was $cur)."
+      }
+    }
+  } catch { Warn "Could not check the Tailscale address ($($_.Exception.Message))." }
+
   Step 'NEXUS server'
   $compose = @('compose', '-f', (Join-Path $deploy 'docker-compose.pc.yml'), '--env-file', $envFile)
   & docker @compose up -d
