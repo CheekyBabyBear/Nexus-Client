@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
 import type { Ctx, AuthUser } from '../../context.js';
 import { randomToken, sha256 } from '../../lib/crypto.js';
-import { unauthorized, forbidden } from '../../lib/errors.js';
+import { unauthorized } from '../../lib/errors.js';
 import { one } from '../../db.js';
 import type { FastifyRequest } from 'fastify';
 
@@ -30,12 +30,12 @@ export async function authenticate(ctx: Ctx, token: string): Promise<AuthUser> {
   }
   if (payload.typ !== 'access' || typeof payload.sub !== 'string' || typeof payload.sid !== 'string') throw unauthorized('invalid_token');
   const row = await one<any>(ctx.db, `
-    SELECT u.id, u.username, u.email_verified_at, u.is_admin
+    SELECT u.id, u.username, u.is_admin
       FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()`,
     [payload.sid, payload.sub]);
   if (!row) throw unauthorized('session_revoked', 'This session was signed out');
-  return { id: row.id, sessionId: payload.sid as string, username: row.username, emailVerified: !!row.email_verified_at, isAdmin: row.is_admin };
+  return { id: row.id, sessionId: payload.sid as string, username: row.username, isAdmin: row.is_admin };
 }
 
 export function bearer(req: FastifyRequest): string | null {
@@ -50,13 +50,7 @@ export function makeGuards(ctx: Ctx) {
     if (!t) throw unauthorized();
     req.user = await authenticate(ctx, t);
   };
-  const requireVerified = async (req: FastifyRequest) => {
-    await requireAuth(req);
-    if (ctx.config.requireEmailVerification && !req.user!.emailVerified) {
-      throw forbidden('email_not_verified', 'Verify your email address first');
-    }
-  };
-  return { requireAuth, requireVerified };
+  return { requireAuth };
 }
 
 export function newRefreshToken() {

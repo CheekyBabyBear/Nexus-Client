@@ -17,7 +17,6 @@ export interface AuthUser {
   id: string;
   sessionId: string;
   username: string;
-  emailVerified: boolean;
   isAdmin: boolean;
 }
 

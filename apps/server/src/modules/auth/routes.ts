@@ -30,16 +30,14 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     return { accessToken: await signAccessToken(ctx, userId, s!.id), sessionId: s!.id, expiresIn: ctx.config.accessTokenTtlSec };
   }
 
-  async function sendEmailToken(userId: string, to: string, kind: 'verify' | 'reset') {
+  async function sendEmailToken(userId: string, to: string, kind: 'reset') {
     const token = randomToken(32);
-    const ttlMin = kind === 'verify' ? 24 * 60 : 30;
+    const ttlMin = 30;
     await ctx.db.query(`UPDATE email_tokens SET used_at = now() WHERE user_id=$1 AND kind=$2 AND used_at IS NULL`, [userId, kind]);
     await ctx.db.query(`INSERT INTO email_tokens(user_id, kind, token_hash, expires_at)
       VALUES ($1,$2,$3, now() + make_interval(mins => $4))`, [userId, kind, sha256(token), ttlMin]);
-    const link = `${ctx.config.publicUrl}/#/${kind === 'verify' ? 'verify-email' : 'reset-password'}?token=${token}`;
-    await ctx.mailer.send(kind === 'verify'
-      ? { to, subject: 'Verify your NEXUS email', text: `Welcome to NEXUS!\n\nConfirm your email address:\n${link}\n\nThis link expires in 24 hours.` }
-      : { to, subject: 'Reset your NEXUS password', text: `Someone asked to reset your NEXUS password.\n\nReset it here:\n${link}\n\nThis link expires in 30 minutes. If this wasn't you, ignore this email.` });
+    const link = `${ctx.config.publicUrl}/#/reset-password?token=${token}`;
+    await ctx.mailer.send({ to, subject: 'Reset your NEXUS password', text: `Someone asked to reset your NEXUS password.\n\nReset it here:\n${link}\n\nThis link expires in 30 minutes. If this wasn't you, ignore this email.` });
     return token;
   }
 
@@ -48,7 +46,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     await ctx.services.notify?.(userId, { kind: 'security', title, body: `From ${req.ip}` });
   }
 
-  async function consumeEmailToken(token: string, kind: 'verify' | 'reset') {
+  async function consumeEmailToken(token: string, kind: 'reset') {
     return tx(ctx.db, async (c) => {
       const row = await one<any>(c, `SELECT id, user_id FROM email_tokens
         WHERE token_hash=$1 AND kind=$2 AND used_at IS NULL AND expires_at > now() FOR UPDATE`, [sha256(token), kind]);
@@ -78,7 +76,6 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
       }
       throw e;
     }
-    await sendEmailToken(user.id, user.email, 'verify');
     const s = await startSession(req, reply, user.id);
     reply.code(201);
     return { ...s, user: { id: user.id, username: user.username } };
@@ -142,21 +139,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true };
   });
 
-  // ---- email verification & password reset -------------------------------
-  app.post('/api/auth/verify-email', authLimit, async (req) => {
-    const b = parse(z.object({ token: z.string().min(10).max(200) }), req.body);
-    const userId = await consumeEmailToken(b.token, 'verify');
-    await ctx.db.query('UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id=$1', [userId]);
-    await audit(ctx.db, userId, 'account.email_verified', req.ip);
-    return { ok: true };
-  });
-
-  app.post('/api/auth/resend-verification', { ...authLimit, preHandler: requireAuth }, async (req) => {
-    const u = await one<any>(ctx.db, 'SELECT email, email_verified_at FROM users WHERE id=$1', [req.user!.id]);
-    if (u.email_verified_at) return { ok: true, alreadyVerified: true };
-    await sendEmailToken(req.user!.id, u.email, 'verify');
-    return { ok: true };
-  });
+  // ---- password reset ---------------------------------------------------------
 
   app.post('/api/auth/forgot-password', authLimit, async (req) => {
     const b = parse(z.object({ email }), req.body);
@@ -192,9 +175,8 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const u = await one<any>(ctx.db, 'SELECT password_hash FROM users WHERE id=$1', [req.user!.id]);
     if (!(await verifyPassword(u.password_hash, b.password))) throw unauthorized('invalid_credentials', 'Password is wrong');
     try {
-      await ctx.db.query('UPDATE users SET email=$2, email_verified_at=NULL, updated_at=now() WHERE id=$1', [req.user!.id, b.email]);
+      await ctx.db.query('UPDATE users SET email=$2, updated_at=now() WHERE id=$1', [req.user!.id, b.email]);
     } catch (e: any) { if (e?.code === '23505') throw conflict('email_taken', 'An account with that email already exists'); throw e; }
-    await sendEmailToken(req.user!.id, b.email, 'verify');
     await securityEvent(req.user!.id, 'account.email_changed', req, 'Your email address was changed');
     return { ok: true };
   });

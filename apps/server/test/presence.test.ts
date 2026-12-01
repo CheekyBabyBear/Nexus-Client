@@ -135,13 +135,13 @@ describe('notifications', () => {
     bws.close();
   });
 
-  it('group invitations and security events create notifications', async () => {
+  it('being added to a group and security events create notifications', async () => {
     const a = await register(env.base);
     const b = await register(env.base);
     await befriend(a, b);
     const g = (await a.req('POST', '/api/groups', { name: 'N' })).body.group;
-    await a.req('POST', `/api/groups/${g.id}/invites`, { userId: b.id });
-    expect((await b.req('GET', '/api/notifications')).body.notifications.some((n: any) => n.kind === 'group_invite')).toBe(true);
+    await a.req('POST', `/api/groups/${g.id}/members`, { userId: b.id });
+    expect((await b.req('GET', '/api/notifications')).body.notifications.some((n: any) => n.kind === 'group_added')).toBe(true);
     await a.req('POST', '/api/auth/change-password', { currentPassword: 'correct horse battery', newPassword: 'a different password' });
     expect((await a.req('GET', '/api/notifications')).body.notifications.some((n: any) => n.kind === 'security')).toBe(true);
   });

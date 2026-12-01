@@ -118,22 +118,22 @@ async function main() {
   assert.equal(await A.evaluate(() => document.documentElement.dataset.theme), 'geforce', 'theme comes back from the account');
   log('✓ theme saved to the account and restored');
 
-  // 5. Group, invitation through the bell, voice between both browsers.
+  // 5. Group (friends are added straight in), voice between both browsers.
   await A.goto(WEB + '/#/groups');
   await A.getByRole('button', { name: 'Create group' }).click();
   await A.getByLabel('Name').fill('Night Squad');
   await A.getByRole('button', { name: 'Create', exact: true }).click();
   await A.getByRole('heading', { name: 'Night Squad' }).waitFor();
-  await A.getByRole('button', { name: 'Invite' }).click();
-  await A.locator('.modal .person-row', { hasText: 'Bob' }).getByRole('button', { name: 'Invite' }).click();
-  await A.locator('.modal').getByText('Invited').waitFor();
+  await A.getByRole('button', { name: 'Add friends' }).click();
+  await A.locator('.modal .person-row', { hasText: 'Bob' }).getByRole('button', { name: 'Add', exact: true }).click();
+  await A.locator('.modal').getByText('Added').waitFor();
   await A.keyboard.press('Escape');
   await until(async () => (await B.locator('.bell-count').count()) > 0, 'B bell count');
   await B.getByRole('button', { name: /Notifications/ }).click();
-  await B.locator('.notif-item', { hasText: 'Night Squad' }).getByRole('button', { name: 'Accept' }).click();
-  await B.goto(WEB + '/#/groups');
+  await B.locator('.notif-item', { hasText: 'added you to Night Squad' }).click();
   await B.getByRole('heading', { name: 'Night Squad' }).waitFor();
-  log('✓ group invite accepted from the notification center');
+  assert.equal(await B.locator('.notif-item button', { hasText: 'Accept' }).count(), 0, 'no invite to accept');
+  log('✓ friend added straight into the group, no invite step');
   if (lkBin) {
     await A.getByRole('button', { name: 'Join voice' }).click();
     await B.getByRole('button', { name: 'Join voice' }).click();
@@ -147,6 +147,22 @@ async function main() {
     await until(async () => (await A.locator('.voice-member').count()) === 1, 'A sees B leave', 10000);
     await A.locator('.voice-dock').getByRole('button', { name: 'Leave voice' }).click();
     log('✓ group voice between two browsers through the UI (join, speaking, mute, leave)');
+
+    // Private DM call: A rings B from the DM, B declines once, then picks up.
+    await A.goto(WEB + '/#/messages');
+    await A.locator('a.chat-person').filter({ has: A.locator('strong', { hasText: /^Bob$/ }) }).click();
+    await A.getByRole('button', { name: 'Call Bob' }).click();
+    await B.locator('.incoming-call', { hasText: 'Alice' }).waitFor({ timeout: 10000 });
+    await shot(B, '03b-incoming-call');
+    await B.getByRole('button', { name: 'Decline call' }).click();
+    await A.getByText('Bob declined the call.').waitFor({ timeout: 10000 });
+    await until(async () => (await A.locator('.voice-dock').count()) === 0, 'A left after decline', 10000);
+    await A.getByRole('button', { name: 'Call Bob' }).click();
+    await B.getByRole('button', { name: 'Accept call' }).click({ timeout: 10000 });
+    await until(async () => (await A.locator('.voice-dock').textContent()).match(/2 in voice|speaking/), 'A and B in the DM call', 25000);
+    await A.getByRole('button', { name: 'Hang up' }).click();
+    await B.locator('.voice-dock').getByRole('button', { name: 'Leave voice' }).click();
+    log('✓ private DM call: ring, decline, ring again, answer, hang up');
   } else log('- voice skipped (no LIVEKIT_BIN)');
 
   // 6. Host PC: create, pair the real agent with the code shown in the UI, give Bob access.

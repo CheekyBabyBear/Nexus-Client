@@ -87,8 +87,7 @@ async function main() {
   const fr = await api('POST', '/api/friends/requests', { username: 'voice_bob' }, A.accessToken);
   await api('POST', `/api/friends/requests/${fr.id}/accept`, null, B.accessToken);
   const g = (await api('POST', '/api/groups', { name: 'Voice Test Squad' }, A.accessToken)).group;
-  const inv = await api('POST', `/api/groups/${g.id}/invites`, { userId: B.user.id }, A.accessToken);
-  await api('POST', `/api/invitations/${inv.invitationId}/accept`, null, B.accessToken);
+  await api('POST', `/api/groups/${g.id}/members`, { userId: B.user.id }, A.accessToken);
   const room = `group:${g.id}`;
   log('accounts + group ready', room);
 

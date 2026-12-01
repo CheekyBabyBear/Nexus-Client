@@ -7,7 +7,8 @@ import { one, many, tx, type Queryable } from '../../db.js';
 import { makeGuards } from '../auth/tokens.js';
 import { loadPublicUsers } from '../users/routes.js';
 
-const roomRe = /^(group|party):[0-9a-f-]{36}$/;
+const roomRe = /^(group|party|dm):[0-9a-f-]{36}$/;
+const RING_TTL_MS = 45_000;
 const rank: Record<string, number> = { owner: 3, admin: 2, member: 1 };
 const VOICE_INVITE_TTL_SEC = 15 * 60;
 
@@ -28,6 +29,35 @@ export async function voiceRoutes(app: FastifyInstance, ctx: Ctx) {
   const rooms = new RoomServiceClient(httpUrl, lk.apiKey, lk.apiSecret);
   const receiver = new WebhookReceiver(lk.apiKey, lk.apiSecret);
   ctx.services.livekitRooms = rooms;
+
+  // ---- private DM calls ("dm:<conversationId>") ------------------------------------
+  // A DM call room holds exactly the two people in the conversation, and only while they are
+  // still friends and neither has blocked the other. Groups/parties keep their own checks.
+  async function dmPair(convId: string): Promise<[string, string] | null> {
+    const c = await one<any>(ctx.db, `SELECT dm_key FROM conversations WHERE id=$1 AND kind='dm'`, [convId]);
+    return c?.dm_key ? c.dm_key.split(':') as [string, string] : null;
+  }
+  async function dmCallAllowed(convId: string, userId: string) {
+    const pair = await dmPair(convId);
+    if (!pair || !pair.includes(userId)) return null;
+    const other = pair.find(x => x !== userId)!;
+    const rel = ctx.services.relations;
+    if (await rel.isBlockedEither(userId, other) || !(await rel.areFriends(userId, other))) return null;
+    return { pair, other };
+  }
+  const baseMember = ctx.services.roomMember;
+  ctx.services.roomMember = async (room: string, userId: string) => {
+    const [kind, id] = room.split(':');
+    if (kind !== 'dm') return baseMember(room, userId);
+    if (!/^[0-9a-f-]{36}$/.test(id ?? '')) return null;
+    return (await dmCallAllowed(id, userId)) ? { kind: 'dm', id, role: 'member' } : null;
+  };
+  const baseMemberIds = ctx.services.roomMemberIds;
+  ctx.services.roomMemberIds = async (room: string) => {
+    const [kind, id] = room.split(':');
+    if (kind !== 'dm') return baseMemberIds(room);
+    return (await dmPair(id)) ?? [];
+  };
 
   async function requireRoom(room: string, userId: string) {
     if (!roomRe.test(room)) throw badRequest('invalid_room', 'Invalid room');
@@ -119,6 +149,39 @@ export async function voiceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true };
   });
 
+  // ---- ringing for DM calls ----------------------------------------------------
+  // Ringing is a realtime nudge only; joining still goes through /api/voice/token and its checks.
+  const ringing = new Map<string, { from: string; to: string; at: number }>();
+  async function requireDmCall(room: string, userId: string) {
+    const m = await requireRoom(room, userId);
+    if (m.kind !== 'dm') throw badRequest('not_a_call', 'Only direct-message calls ring');
+    const ok = await dmCallAllowed(m.id, userId);
+    if (!ok) throw notFound('room_not_found', 'Voice room not found');
+    return ok;
+  }
+  app.post('/api/voice/calls/:room/ring', { preHandler: requireAuth, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const { room } = req.params as { room: string };
+    const { other } = await requireDmCall(room, req.user!.id);
+    ringing.set(room, { from: req.user!.id, to: other, at: Date.now() });
+    const [caller] = await loadPublicUsers(ctx, [req.user!.id]).then(m => [...m.values()]);
+    ctx.hub.toUsers([other], { type: 'call.ring', room, conversationId: room.slice(3), from: caller, expiresInMs: RING_TTL_MS });
+    return { ok: true, ringingMs: RING_TTL_MS };
+  });
+  // The callee declines, or the caller cancels before it's picked up.
+  app.post('/api/voice/calls/:room/end-ring', { preHandler: requireAuth }, async (req) => {
+    const { room } = req.params as { room: string };
+    const b = parse(z.object({ reason: z.enum(['declined', 'cancelled', 'missed']).default('declined') }), req.body ?? {});
+    const { other } = await requireDmCall(room, req.user!.id);
+    ringing.delete(room);
+    ctx.hub.toUsers([other, req.user!.id], { type: 'call.ended_ring', room, by: req.user!.id, reason: b.reason });
+    return { ok: true };
+  });
+  ctx.services.callRinging = (room: string) => {
+    const r = ringing.get(room);
+    if (r && Date.now() - r.at > RING_TTL_MS) { ringing.delete(room); return null; }
+    return r ?? null;
+  };
+
   // ---- voice invitations -------------------------------------------------------
   ctx.services.invitations.register('voice', {
     async accept(c: Queryable, i: any) {
@@ -150,6 +213,7 @@ export async function voiceRoutes(app: FastifyInstance, ctx: Ctx) {
     const { room } = req.params as { room: string };
     const b = parse(z.object({ userId: uuid }), req.body);
     const me = await requireRoom(room, req.user!.id);
+    if (me.kind === 'dm') throw badRequest('private_call', 'Direct-message calls are just for the two of you');
     const targetMember = await ctx.services.roomMember(room, b.userId);
     if (me.kind === 'group' && !targetMember) throw forbidden('not_member', 'Invite them to the group first');
     if (!targetMember && !(await ctx.services.relations.areFriends(req.user!.id, b.userId))) throw forbidden('not_friends', 'You can only invite friends');
@@ -177,6 +241,10 @@ export async function voiceRoutes(app: FastifyInstance, ctx: Ctx) {
         // Defence in depth: a valid token could outlive a removal by a few minutes.
         if (!(await ctx.services.roomMember(room, identity))) { await rooms.removeParticipant(ev.room!.name, identity).catch(() => {}); return { ok: true }; }
         await setParticipant(room, identity, true);
+        if (room.startsWith('dm:') && ringing.get(room)?.to === identity) {
+          const r = ringing.get(room)!; ringing.delete(room);
+          ctx.hub.toUsers([r.from, r.to], { type: 'call.ended_ring', room, by: identity, reason: 'answered' });
+        }
       } else if (ev.event === 'participant_left' && identity) {
         await setParticipant(room, identity, false);
       } else if (ev.event === 'room_finished') {
@@ -211,7 +279,21 @@ export async function voiceRoutes(app: FastifyInstance, ctx: Ctx) {
     // Tell both clients so they stop subscribing to each other's audio immediately.
     ctx.hub.toUsers([a], { type: 'voice.block', userId: b });
     ctx.hub.toUsers([b], { type: 'voice.block', userId: a });
+    await endDmCall(a, b);
   };
+
+  /** Hang up a DM call between two users (after a block or unfriend). */
+  async function endDmCall(a: string, b: string) {
+    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+    const c = await one<any>(ctx.db, 'SELECT id FROM conversations WHERE dm_key=$1', [key]);
+    if (!c) return;
+    const room = `dm:${c.id}`;
+    ringing.delete(room);
+    await ctx.services.onRoomClosed(room);
+    await broadcast(room);
+  }
+  const prevUnfriended = ctx.services.onUnfriended;
+  ctx.services.onUnfriended = async (a: string, b: string) => { await prevUnfriended?.(a, b); await endDmCall(a, b); };
 
   // Periodic reconciliation with the SFU in case a webhook was missed.
   const reconcile = async () => {

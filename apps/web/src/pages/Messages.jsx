@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MessageCircle, Send, ImagePlus, Smile, Trash2, BellOff, Bell, Users, PartyPopper, ArrowLeft, Check, CheckCheck } from 'lucide-react';
+import { MessageCircle, Send, ImagePlus, Smile, Trash2, BellOff, Bell, Users, PartyPopper, ArrowLeft, Check, CheckCheck, Phone, PhoneOff } from 'lucide-react';
 import { del, get, patch, post } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus } from '../app/store.jsx';
+import { useVoice } from '../voice/VoiceContext.jsx';
 import { Avatar, Empty, Spinner, clock, statusLabel, timeAgo } from '../components/ui.jsx';
 
 const EMOJI = ['😀', '😂', '😅', '😍', '😎', '🤔', '😮', '😢', '😡', '👍', '👎', '👏', '🙏', '🔥', '🎉', '💯', '❤️', '🎮', '🕹️', '🏆', '⏳', '✅', '❌', '👀'];
@@ -158,6 +159,7 @@ function ChatWindow({ conv }) {
       <a href="#/messages" className="icon-btn chat-back" aria-label="Back to conversations"><ArrowLeft size={16} /></a>
       {conv.kind === 'dm' ? <Avatar user={conv.user} presence={conv.user?.presence} /> : <span className="avatar group-avatar"><Users size={14} /></span>}
       <div><strong>{convTitle(conv)}</strong><small>{conv.kind === 'dm' ? statusLabel(conv.user?.presence) : conv.kind === 'party' ? (conv.party?.status === 'open' ? 'Party chat' : 'Party ended') : 'Group chat'}</small></div>
+      {conv.kind === 'dm' && <CallButton conv={conv} />}
       <button className="icon-btn" onClick={toggleMute} aria-label={conv.muted ? 'Unmute notifications' : 'Mute notifications'} title={conv.muted ? 'Unmute' : 'Mute'}>{conv.muted ? <BellOff size={15} /> : <Bell size={15} />}</button>
     </div>
     <div className="chat-messages" ref={listRef} onScroll={onScroll} aria-live="polite">
@@ -192,4 +194,23 @@ function ChatWindow({ conv }) {
       <button className="primary-btn compact-btn" type="submit" disabled={!text.trim()} aria-label="Send"><Send size={14} /></button>
     </form> : <div className="chat-compose disabled">This party has ended. The chat is read-only.</div>}
   </div>;
+}
+
+/** Start (or hang up) a private voice call with the friend in this DM. */
+function CallButton({ conv }) {
+  const n = useNexus();
+  const v = useVoice();
+  const [busy, setBusy] = useState(false);
+  const room = `dm:${conv.id}`;
+  const inCall = v.state.room === room && !['idle', 'disconnected'].includes(v.state.status);
+  const click = async () => {
+    setBusy(true);
+    try { if (inCall) await v.leave(); else await v.startCall(conv); }
+    catch (e) { n.toast(e.message, 'error'); }
+    finally { setBusy(false); }
+  };
+  return <button className={`icon-btn call-btn ${inCall ? 'in-call' : ''}`} onClick={click} disabled={busy}
+    aria-label={inCall ? 'Hang up' : `Call ${conv.user?.displayName ?? ''}`.trim()} title={inCall ? 'Hang up' : 'Voice call'}>
+    {inCall ? <PhoneOff size={15} /> : <Phone size={15} />}
+  </button>;
 }

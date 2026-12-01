@@ -50,7 +50,7 @@ Afterwards:
 ## Good to know
 
 - Keep the PC on and signed in. Docker Desktop and Tailscale start at sign-in, and the server containers restart on their own.
-- Email is off by default (`REQUIRE_EMAIL_VERIFICATION=false`), so password reset emails are not sent. To turn email
+- There is no email verification. Without SMTP, password reset emails are not sent. To turn email
   on later, put a free SMTP account (for example Brevo) in `SMTP_URL` in `deploy\.env.pc`, then run
   `docker compose -f deploy\docker-compose.pc.yml --env-file deploy\.env.pc up -d`.
 - Game video is WebRTC straight from your PC. On some networks (strict school or office Wi-Fi) it may need UDP

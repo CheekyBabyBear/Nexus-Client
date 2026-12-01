@@ -134,25 +134,22 @@ describe('private messages', () => {
 });
 
 describe('groups', () => {
-  it('creates a group, invites a friend, chats, and enforces roles', async () => {
+  it('creates a group, adds a friend directly, chats, and enforces roles', async () => {
     const owner = await register(env.base);
     const friend = await register(env.base);
     const stranger = await register(env.base);
     await befriend(owner, friend);
     const g = (await owner.req('POST', '/api/groups', { name: 'Friday Night Squad' })).body.group;
     expect(g.myRole).toBe('owner');
-    // can't invite non-friends
-    expect((await owner.req('POST', `/api/groups/${g.id}/invites`, { userId: stranger.id })).status).toBe(403);
+    // can't add non-friends, and strangers can't add themselves
+    expect((await owner.req('POST', `/api/groups/${g.id}/members`, { userId: stranger.id })).status).toBe(403);
+    expect((await stranger.req('POST', `/api/groups/${g.id}/members`, { userId: stranger.id })).status).toBe(404);
     const fws = await connectWs(env.base, friend);
-    const i = await owner.req('POST', `/api/groups/${g.id}/invites`, { userId: friend.id });
-    expect(i.status).toBe(201);
-    const invEv = await fws.waitFor(e => e.type === 'invitation.new');
-    expect(invEv.invitation.kind).toBe('group');
-    expect((await friend.req('GET', '/api/invitations')).body.incoming).toHaveLength(1);
-    // only the invitee can accept
-    expect((await stranger.req('POST', `/api/invitations/${i.body.invitationId}/accept`)).status).toBe(404);
-    expect((await friend.req('POST', `/api/invitations/${i.body.invitationId}/accept`)).status).toBe(200);
-    expect((await friend.req('POST', `/api/invitations/${i.body.invitationId}/accept`)).status).toBe(409);
+    const add = await owner.req('POST', `/api/groups/${g.id}/members`, { userId: friend.id });
+    expect(add.status).toBe(201);
+    expect((await fws.waitFor(e => e.type === 'group.changed')).id).toBe(g.id);
+    expect((await friend.req('GET', '/api/invitations')).body.incoming).toHaveLength(0);
+    expect((await owner.req('POST', `/api/groups/${g.id}/members`, { userId: friend.id })).status).toBe(409);
 
     const detail = (await friend.req('GET', `/api/groups/${g.id}`)).body.group;
     expect(detail.members.map((m: any) => m.role).sort()).toEqual(['member', 'owner']);
@@ -180,24 +177,25 @@ describe('groups', () => {
     const b = await register(env.base);
     await befriend(a, b);
     const g = (await a.req('POST', '/api/groups', { name: 'Crew' })).body.group;
-    const i = await a.req('POST', `/api/groups/${g.id}/invites`, { userId: b.id });
-    await b.req('POST', `/api/invitations/${i.body.invitationId}/accept`);
+    await a.req('POST', `/api/groups/${g.id}/members`, { userId: b.id });
     expect((await a.req('POST', `/api/groups/${g.id}/leave`)).body.newOwner).toBe(b.id);
     expect((await b.req('GET', `/api/groups/${g.id}`)).body.group.myRole).toBe('owner');
     expect((await b.req('POST', `/api/groups/${g.id}/leave`)).body.emptied).toBe(true);
     expect((await env.db.query('SELECT 1 FROM groups WHERE id=$1', [g.id])).rowCount).toBe(0);
   });
 
-  it('members can be blocked from inviting', async () => {
+  it('members can be stopped from adding people; blocked friends cannot be added', async () => {
     const a = await register(env.base);
     const b = await register(env.base);
     const c = await register(env.base);
     await befriend(a, b); await befriend(b, c);
     const g = (await a.req('POST', '/api/groups', { name: 'Strict' })).body.group;
     await a.req('PATCH', `/api/groups/${g.id}`, { membersCanInvite: false });
-    const i = await a.req('POST', `/api/groups/${g.id}/invites`, { userId: b.id });
-    await b.req('POST', `/api/invitations/${i.body.invitationId}/accept`);
-    expect((await b.req('POST', `/api/groups/${g.id}/invites`, { userId: c.id })).status).toBe(403);
+    await a.req('POST', `/api/groups/${g.id}/members`, { userId: b.id });
+    expect((await b.req('POST', `/api/groups/${g.id}/members`, { userId: c.id })).status).toBe(403);
+    await a.req('PATCH', `/api/groups/${g.id}`, { membersCanInvite: true });
+    await c.req('POST', '/api/blocks', { userId: b.id });
+    expect((await b.req('POST', `/api/groups/${g.id}/members`, { userId: c.id })).status).toBe(403);
   });
 
   it('group messages from someone you blocked are hidden from you', async () => {
@@ -207,8 +205,7 @@ describe('groups', () => {
     await befriend(a, b); await befriend(a, c);
     const g = (await a.req('POST', '/api/groups', { name: 'Mixed' })).body.group;
     for (const u of [b, c]) {
-      const i = await a.req('POST', `/api/groups/${g.id}/invites`, { userId: u.id });
-      await u.req('POST', `/api/invitations/${i.body.invitationId}/accept`);
+      await a.req('POST', `/api/groups/${g.id}/members`, { userId: u.id });
     }
     await c.req('POST', '/api/blocks', { userId: b.id });
     await b.req('POST', `/api/conversations/${g.conversationId}/messages`, { body: 'from b' });
@@ -220,17 +217,16 @@ describe('groups', () => {
 });
 
 describe('parties', () => {
-  it('creates a party, invites, declines, chats, and closes', async () => {
+  it('creates a party, adds friends, chats, and closes', async () => {
     const a = await register(env.base);
     const b = await register(env.base);
     const c = await register(env.base);
     await befriend(a, b); await befriend(a, c);
     const p = (await a.req('POST', '/api/parties', { name: 'Rocket League tonight' })).body.party;
     expect(p.voiceRoom).toBe(`party:${p.id}`);
-    const ib = await a.req('POST', `/api/parties/${p.id}/invites`, { userId: b.id });
-    const ic = await a.req('POST', `/api/parties/${p.id}/invites`, { userId: c.id });
-    expect((await b.req('POST', `/api/invitations/${ib.body.invitationId}/accept`)).body.partyId).toBe(p.id);
-    expect((await c.req('POST', `/api/invitations/${ic.body.invitationId}/decline`)).status).toBe(200);
+    expect((await a.req('POST', `/api/parties/${p.id}/members`, { userId: b.id })).status).toBe(201);
+    expect((await a.req('POST', `/api/parties/${p.id}/members`, { userId: c.id })).status).toBe(201);
+    expect((await c.req('POST', `/api/parties/${p.id}/leave`)).status).toBe(200);
     const d = (await b.req('GET', `/api/parties/${p.id}`)).body.party;
     expect(d.members.map((m: any) => m.username).sort()).toEqual([a.username, b.username].sort());
     expect((await c.req('GET', `/api/parties/${p.id}`)).status).toBe(404);
@@ -241,14 +237,13 @@ describe('parties', () => {
     expect((await b.req('GET', '/api/parties')).body.parties).toHaveLength(0);
   });
 
-  it('invitations expire', async () => {
+  it('nobody can be added to a closed party', async () => {
     const a = await register(env.base);
     const b = await register(env.base);
     await befriend(a, b);
     const p = (await a.req('POST', '/api/parties', { name: 'Late' })).body.party;
-    const i = await a.req('POST', `/api/parties/${p.id}/invites`, { userId: b.id });
-    await env.db.query(`UPDATE invitations SET expires_at = now() - interval '1 second' WHERE id=$1`, [i.body.invitationId]);
-    expect((await b.req('POST', `/api/invitations/${i.body.invitationId}/accept`)).body.error).toBe('invitation_expired');
+    await a.req('POST', `/api/parties/${p.id}/close`);
+    expect((await a.req('POST', `/api/parties/${p.id}/members`, { userId: b.id })).body.error).toBe('party_closed');
   });
 
   it('account deletion hands over groups and keeps messages as from a deleted user', async () => {
@@ -256,8 +251,7 @@ describe('parties', () => {
     const b = await register(env.base);
     await befriend(a, b);
     const g = (await a.req('POST', '/api/groups', { name: 'Legacy' })).body.group;
-    const i = await a.req('POST', `/api/groups/${g.id}/invites`, { userId: b.id });
-    await b.req('POST', `/api/invitations/${i.body.invitationId}/accept`);
+    await a.req('POST', `/api/groups/${g.id}/members`, { userId: b.id });
     await a.req('POST', `/api/conversations/${g.conversationId}/messages`, { body: 'bye' });
     expect((await a.req('DELETE', '/api/account', { password: 'correct horse battery', confirm: 'DELETE' })).status).toBe(200);
     expect((await b.req('GET', `/api/groups/${g.id}`)).body.group.myRole).toBe('owner');

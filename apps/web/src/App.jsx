@@ -1,16 +1,15 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Command, Monitor, MonitorPlay, Users, MessageCircle, Headphones, ListOrdered, SlidersHorizontal, Server,
-  Bell, ChevronDown, Check, X, LogOut, ShieldCheck, WifiOff, Circle,
+  Bell, ChevronDown, Check, X, LogOut, ShieldCheck, Circle,
 } from 'lucide-react';
 import { NexusProvider, useNexus, THEMES } from './app/store.jsx';
 import { useRoute, go } from './app/router.js';
 import { useLeaseHeartbeat } from './app/lease.js';
-import { post } from './api/client.js';
 import { Avatar, Spinner, Toasts } from './components/ui.jsx';
 import { NotificationsPanel } from './components/Notifications.jsx';
-import { VoiceProvider, VoiceDock } from './voice/VoiceContext.jsx';
-import { Login, Register, ForgotPassword, ResetPassword, VerifyEmail } from './pages/Auth.jsx';
+import { VoiceProvider, VoiceDock, IncomingCall } from './voice/VoiceContext.jsx';
+import { Login, Register, ForgotPassword, ResetPassword } from './pages/Auth.jsx';
 import Overview from './pages/Overview.jsx';
 import Friends from './pages/Friends.jsx';
 import Messages from './pages/Messages.jsx';
@@ -42,7 +41,6 @@ export default function App() {
 function Root() {
   const n = useNexus();
   const route = useRoute();
-  if (route.page === 'verify-email') return <VerifyEmail token={route.query.token} signedIn={n.boot === 'signedIn'} />;
   if (route.page === 'reset-password') return <ResetPassword token={route.query.token} />;
   if (n.boot === 'loading') return <div className="boot"><div className="brand-mark"><Command size={21} /></div><Spinner /></div>;
   if (n.boot === 'signedOut') {
@@ -88,16 +86,15 @@ function Shell({ route }) {
         <button className="icon-btn mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open menu"><Command size={19} /></button>
         <div className="breadcrumb"><span>NEXUS</span><span className="crumb-slash">/</span><strong>{label}</strong></div>
         <div className="top-actions">
-          {n.wsState !== 'online' && <span className="conn-warn" title="Live updates paused, reconnecting"><WifiOff size={14} /><span>Reconnecting</span></span>}
           <ThemeMenu />
           <NotificationsBell />
         </div>
       </header>
-      {n.me && !n.me.emailVerified && <VerifyBanner />}
       <Suspense fallback={<div className="content"><Spinner /></div>}>{content}</Suspense>
       <footer className="footer"><span>© 2026 NEXUS</span><span>SOCIAL CLOUD GAMING <i /> BUILT FOR YOUR DEVICES</span></footer>
     </main>
     <VoiceDock />
+    <IncomingCall />
     <Toasts toasts={n.toasts} dismiss={n.dismissToast} />
   </div>;
 }
@@ -163,14 +160,3 @@ function ProfileMenu() {
   </div>;
 }
 
-function VerifyBanner() {
-  const n = useNexus();
-  const [sent, setSent] = useState(false);
-  const resend = async () => {
-    try { await post('/api/auth/resend-verification'); setSent(true); } catch (e) { n.toast(e.message, 'error'); }
-  };
-  return <div className="banner" role="status">
-    <span>{n.requireVerify ? 'Verify your email to queue for PCs, create groups and send invites.' : 'Please verify your email address.'} Check your inbox for the link.</span>
-    {sent ? <span className="muted">Sent!</span> : <button className="text-btn" onClick={resend}>Resend email</button>}
-  </div>;
-}

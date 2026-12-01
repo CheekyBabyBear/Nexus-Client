@@ -36,7 +36,7 @@ openssl genpkey -algorithm ed25519 -out deploy/secrets/stream_ticket_key.pem
 chmod 600 deploy/.env deploy/secrets/stream_ticket_key.pem
 ```
 
-Email: `SMTP_URL` is required in production for verification and password reset. Any SMTP
+Email: `SMTP_URL` is used for password reset emails. Any SMTP
 provider works, for example `smtps://user:pass@smtp.provider.com:465`.
 
 ## 3. Start
@@ -109,7 +109,7 @@ go run ./cmd/nexus-host-agent run --simulate-streaming
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated. CORS and WebSocket Origin check. |
 | `JWT_SECRET` | required in production | 48+ random bytes |
 | `ACCESS_TOKEN_TTL_SEC` / `REFRESH_TOKEN_TTL_DAYS` | 600 / 30 | |
-| `COOKIE_SECURE` / `REQUIRE_EMAIL_VERIFICATION` | true in production | |
+| `COOKIE_SECURE` | true in production | |
 | `SMTP_URL`, `MAIL_FROM` | | Without SMTP, emails are logged (dev only) |
 | `UPLOAD_DIR`, `MAX_IMAGE_BYTES` | `./uploads-data`, 5 MB | |
 | `RATE_LIMIT_GLOBAL_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN` | 600, 10 | |
