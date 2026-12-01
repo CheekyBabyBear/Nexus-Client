@@ -30,6 +30,30 @@ The details are in [docs/HOST-ON-PC.md](docs/HOST-ON-PC.md).
 Afterwards, share your address with friends. They sign up there, and you give them access in
 **My PCs > Access**. Being your friend is never enough on its own.
 
+**Updating:** download the latest code and run `setup.ps1` again. It keeps your secrets, database and
+pairings. Press Enter at the pairing-code prompt to update only the server.
+
+### How the PC is wired
+
+| Piece | Where | Reachable from |
+| --- | --- | --- |
+| NEXUS web + API | Docker, `127.0.0.1:8080` | `https://<host>/` via Tailscale Funnel |
+| Stream gateway (agent) | `127.0.0.1:9443` | `https://<host>/nexus` and `/stream` via Funnel |
+| Browser streamer | `127.0.0.1:8090/stream` | only through the gateway, for the signed-in player |
+| Sunshine / Apollo | `127.0.0.1`, web UI `https://localhost:47990` | this PC only |
+| Voice | LiveKit Cloud | browsers directly |
+
+### Troubleshooting
+
+- **The mouse jumps back when testing on the gaming PC itself:** this is expected, because the stream
+  controls the same mouse you are holding. Test from another device.
+- **"It's your turn!" keeps coming back after Accept:** the agent couldn't start the session. Usually the
+  Sunshine or Apollo login saved in the agent is wrong. Run `installer\install.ps1` again.
+- **The stream page is white, or says it tried all transport types:** run `setup.ps1` again. It puts the
+  streamer on `127.0.0.1:8090` and has it reach Sunshine on `127.0.0.1`.
+- **Choppy on school Wi-Fi:** pick Eco or Balanced. WebSocket mode goes through Tailscale's relay, which
+  adds some delay.
+
 ## What's in it
 
 - **Accounts:** email verification, password reset, Argon2id passwords, and device sessions you can revoke.
