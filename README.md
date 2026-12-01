@@ -125,5 +125,6 @@ Streaming through Apollo and opening Steam have also been tested on a real gamin
 
 ## License
 
-[MIT](LICENSE). Sunshine, Apollo, moonlight-web-stream, Tailscale and LiveKit are separate projects
+Proprietary, all rights reserved. Nobody may copy, modify or redistribute NEXUS without written
+permission; see [LICENSE](LICENSE). Sunshine, Apollo, moonlight-web-stream, Tailscale and LiveKit are separate projects
 under their own licenses, and they are downloaded at setup.
