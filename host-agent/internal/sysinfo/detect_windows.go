@@ -56,6 +56,9 @@ func Detect(version string, steamPath string) Info {
 	}
 	pf := os.Getenv("ProgramFiles")
 	_, err := os.Stat(filepath.Join(pf, "Sunshine", "sunshine.exe"))
+	if err != nil { // Apollo (a Sunshine fork) installs its sunshine.exe under Apollo
+		_, err = os.Stat(filepath.Join(pf, "Apollo", "sunshine.exe"))
+	}
 	info.Sunshine = Component{Installed: err == nil, Running: processRunning("sunshine.exe")}
 	info.Streamer = Component{Installed: true, Running: processRunning("web-server.exe")}
 	if steamPath != "" {

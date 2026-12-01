@@ -15,6 +15,7 @@ import (
 	"github.com/CheekyBabyBear/idk/host-agent/internal/control"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/gateway"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/session"
+	"github.com/CheekyBabyBear/idk/host-agent/internal/steam"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/stream"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/sunshine"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/sysinfo"
@@ -94,6 +95,11 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 		real := &stream.Real{Sunshine: sun, StreamerURL: cfg.Streamer.URL}
 		if cfg.Streamer.Exe != "" {
 			sup := &stream.Supervisor{Exe: cfg.Streamer.Exe, Args: cfg.Streamer.Args, WorkDir: cfg.Streamer.WorkDir}
+			// A streamer left over from a killed agent holds the port and would make ours exit in a loop.
+			if n := steam.NewSystem("").KillMatching(func(p string) bool { return strings.EqualFold(p, cfg.Streamer.Exe) }); n > 0 {
+				log.Printf("stream: stopped %d leftover streamer process(es)", n)
+				time.Sleep(time.Second)
+			}
 			if err := sup.Ensure(); err != nil {
 				return nil, err
 			}

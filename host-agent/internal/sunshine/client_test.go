@@ -67,3 +67,32 @@ func TestApplyInputPreservesConfigAndRestarts(t *testing.T) {
 		t.Fatal("remote sunshine URL accepted")
 	}
 }
+
+func TestApolloSessionLogin(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/login" {
+			var m map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&m)
+			if m["username"] != "admin" || m["password"] != "pw" {
+				w.WriteHeader(401)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "auth", Value: "ok", Path: "/"})
+			return
+		}
+		if ck, err := r.Cookie("auth"); err != nil || ck.Value != "ok" {
+			w.WriteHeader(401) // Apollo ignores Basic auth
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "apollo"})
+	}))
+	defer srv.Close()
+	c, _ := New("https://"+srv.Listener.Addr().String(), "admin", "pw")
+	if v, err := c.Status(context.Background()); err != nil || v != "apollo" {
+		t.Fatalf("got %q %v", v, err)
+	}
+	bad, _ := New("https://"+srv.Listener.Addr().String(), "admin", "nope")
+	if _, err := bad.Status(context.Background()); err != errUnauthorized {
+		t.Fatalf("want errUnauthorized, got %v", err)
+	}
+}
