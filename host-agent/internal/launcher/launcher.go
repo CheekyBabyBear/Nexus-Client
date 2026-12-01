@@ -159,9 +159,10 @@ func (l *Launcher) listenLocked() error {
 		return err
 	}
 	l.ln = ln
-	l.srv = &http.Server{Handler: l.handler(), ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		if err := l.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	srv := &http.Server{Handler: l.handler(), ReadHeaderTimeout: 5 * time.Second}
+	l.srv = srv
+	go func() { // srv, not l.srv: Close may clear l.srv before this goroutine runs
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("launcher: %v", err)
 		}
 	}()

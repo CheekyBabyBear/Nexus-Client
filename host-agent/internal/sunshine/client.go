@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"time"
 )
@@ -33,10 +34,25 @@ func New(base, user, pass string) (*Client, error) {
 		return nil, errors.New("sunshine: the API URL must be on this PC (localhost)")
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // loopback only, enforced above
-	return &Client{base: u.String(), user: user, pass: pass, http: &http.Client{Transport: tr, Timeout: 15 * time.Second}}, nil
+	jar, _ := cookiejar.New(nil) // holds Apollo's login session cookie
+	return &Client{base: u.String(), user: user, pass: pass, http: &http.Client{Transport: tr, Jar: jar, Timeout: 15 * time.Second}}, nil
 }
 
+// do sends Basic auth (Sunshine). Apollo, a Sunshine fork, ignores Basic auth and wants a session from
+// POST /api/login, so on 401 it logs in once and retries.
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+	err := c.do1(ctx, method, path, body, out)
+	if errors.Is(err, errUnauthorized) && path != "/api/login" {
+		if c.do1(ctx, "POST", "/api/login", map[string]string{"username": c.user, "password": c.pass}, nil) == nil {
+			err = c.do1(ctx, method, path, body, out)
+		}
+	}
+	return err
+}
+
+var errUnauthorized = errors.New("sunshine: wrong username or password in the agent config")
+
+func (c *Client) do1(ctx context.Context, method, path string, body any, out any) error {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -57,7 +73,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode == 401 {
-		return errors.New("sunshine: wrong username or password in the agent config")
+		return errUnauthorized
 	}
 	if res.StatusCode >= 300 {
 		return fmt.Errorf("sunshine %s: HTTP %d", path, res.StatusCode)
