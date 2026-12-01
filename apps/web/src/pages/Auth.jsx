@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Command, Eye, EyeOff, ShieldCheck, Users, Headphones, MonitorPlay } from 'lucide-react';
 import { post, signIn, register, errorText } from '../api/client.js';
 import { Button, Field } from '../components/ui.jsx';
@@ -107,20 +107,4 @@ export function ResetPassword({ token }) {
       <Password value={password} onChange={setPassword} autoComplete="new-password" label="New password" hint="At least 10 characters" />
       <Button busy={busy} type="submit" className="full-btn" disabled={!token}>Change password</Button></>}
   </form></Shell>;
-}
-
-export function VerifyEmail({ token, signedIn }) {
-  const [state, setState] = useState('working');
-  useEffect(() => {
-    if (!token) { setState('bad'); return; }
-    post('/api/auth/verify-email', { token }).then(() => setState('ok'), () => setState('bad'));
-  }, [token]);
-  const body = <div className="auth-form">
-    <h2>Email verification</h2>
-    {state === 'working' && <p className="muted">Checking your link…</p>}
-    {state === 'ok' && <p className="form-ok">Your email is verified. Thanks!</p>}
-    {state === 'bad' && <p className="form-error">This link is invalid or has expired. You can send a new one from Settings.</p>}
-    <a className="primary-btn full-btn" href={signedIn ? '#/' : '#/login'}>{signedIn ? 'Continue to NEXUS' : 'Sign in'}</a>
-  </div>;
-  return <Shell>{body}</Shell>;
 }

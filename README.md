@@ -68,10 +68,10 @@ pairings. Press Enter at the pairing-code prompt to update only the server.
 
 ## What's in it
 
-- **Accounts:** email verification, password reset, Argon2id passwords, and device sessions you can revoke.
+- **Accounts:** sign up and play straight away (no email verification), password reset, Argon2id passwords, and device sessions you can revoke.
 - **Social:** profiles with privacy settings, friends and blocking, live presence, real-time DMs and group
-  chat, groups and parties with roles, invitations, and a notification center.
-- **Voice:** LiveKit (WebRTC) with TURN, on LiveKit Cloud or your own server, never on the gaming PC.
+  chat, groups and parties with roles (friends are added straight in, no invite), and a notification center.
+- **Voice:** group and party voice, plus private 1-on-1 calls from a DM. LiveKit (WebRTC) with TURN, on LiveKit Cloud or your own server, never on the gaming PC.
 - **Playing:** a first-come queue per PC with offers, heartbeats, a grace period and owner controls.
   Single-use stream tickets. Eco, Balanced and Quality presets.
 - **Two modes:** Steam mode (Big Picture and your real Steam library) and Whole PC mode (the desktop).

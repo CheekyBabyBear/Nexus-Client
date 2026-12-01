@@ -53,7 +53,7 @@ export async function friendsRoutes(app: FastifyInstance, ctx: Ctx) {
       AND ((from_id=$1 AND to_id=$2) OR (from_id=$2 AND to_id=$1))`, [viewer, other]);
     return r ? { id: r.id, direction: r.from_id === viewer ? 'outgoing' : 'incoming' } : null;
   };
-  const { requireAuth, requireVerified } = makeGuards(ctx);
+  const { requireAuth } = makeGuards(ctx);
   const changed = (...ids: string[]) => ctx.hub.toUsers(ids, { type: 'friends.changed' });
 
   async function makeFriends(c: Queryable, a: string, b: string) {
@@ -96,7 +96,7 @@ export async function friendsRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ---- requests -------------------------------------------------------------
-  app.post('/api/friends/requests', { preHandler: requireVerified, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/friends/requests', { preHandler: requireAuth, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const b = parse(z.object({ username }), req.body);
     const me = req.user!.id;
     const target = await one<any>(ctx.db, `SELECT u.id, s.allow_friend_requests FROM users u JOIN user_settings s ON s.user_id=u.id WHERE u.username=$1`, [b.username]);
@@ -175,6 +175,7 @@ export async function friendsRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!r.rowCount) throw notFound('not_friends', 'Not friends');
     changed(req.user!.id, userId);
     await ctx.services.onFriendshipChanged?.(req.user!.id, userId);
+    await ctx.services.onUnfriended?.(req.user!.id, userId);
     return { ok: true };
   });
 

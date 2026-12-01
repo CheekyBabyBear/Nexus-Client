@@ -30,7 +30,7 @@ export default function Groups({ selected }) {
           <div><strong>{p.name}</strong><small>{p.status === 'open' ? (p.voice?.participants?.length ? `${p.voice.participants.length} in voice` : `${p.members.length} members`) : 'Ended'}</small></div>
         </a>)}
       </aside>
-      {sel && kind ? <RoomDetail key={sel} id={sel} kind={kind} /> : <div className="panel-card"><Empty icon={Headphones} title="Create a group or start a party">Invite friends, then hop into voice together.</Empty></div>}
+      {sel && kind ? <RoomDetail key={sel} id={sel} kind={kind} /> : <div className="panel-card"><Empty icon={Headphones} title="Create a group or start a party">Add friends, then hop into voice together.</Empty></div>}
     </div>
     {create && <CreateModal kind={create} onClose={() => setCreate(null)} />}
   </section>;
@@ -105,7 +105,7 @@ function RoomDetail({ id, kind }) {
     </div>
 
     <div className="panel-card">
-      <div className="panel-title"><div><h3>Members</h3><p>{room.members.length}</p></div>{open && canInvite && <Button kind="secondary" onClick={() => setInvite(true)}><UserPlus size={13} /> Invite</Button>}</div>
+      <div className="panel-title"><div><h3>Members</h3><p>{room.members.length}</p></div>{open && canInvite && <Button kind="secondary" onClick={() => setInvite(true)}><UserPlus size={13} /> Add friends</Button>}</div>
       {room.members.map(m => <div className="person-row" key={m.id}>
         <Avatar user={m} presence={m.presence} /><div className="grow"><strong>{m.displayName} {m.role === 'owner' ? <Crown size={11} className="role-ico" aria-label="Owner" /> : m.role === 'admin' ? <Shield size={11} className="role-ico" aria-label="Admin" /> : null}</strong><small>{statusLabel(m.presence)}</small></div>
         <RowMenu items={memberMenu(m)} label={`Actions for ${m.displayName}`} />
@@ -118,10 +118,10 @@ function RoomDetail({ id, kind }) {
       </div>
     </div>
 
-    {invite && <InviteModal room={room} kind={kind} onClose={() => setInvite(false)} />}
+    {invite && <AddFriendsModal room={room} kind={kind} onClose={() => setInvite(false)} />}
     {confirm?.type === 'kick' && <Confirm title={`Remove ${confirm.m.displayName}?`} danger confirmLabel="Remove" onClose={() => setConfirm(null)} onConfirm={() => act(() => del(`${base}/members/${confirm.m.id}`), 'Removed')}>They lose access to the chat and voice room.</Confirm>}
     {confirm?.type === 'transfer' && <Confirm title={`Make ${confirm.m.displayName} the owner?`} confirmLabel="Transfer" onClose={() => setConfirm(null)} onConfirm={() => act(() => post(`${base}/transfer`, { userId: confirm.m.id }), 'Ownership transferred')}>You will become an admin.</Confirm>}
-    {confirm?.type === 'leave' && <Confirm title={`Leave ${room.name}?`} danger confirmLabel="Leave" onClose={() => setConfirm(null)} onConfirm={async () => { if (inThisRoom) await voice.leave(); await act(() => post(`${base}/leave`)); location.hash = '#/groups'; }}>{room.myRole === 'owner' ? 'Ownership passes to the longest-standing admin or member.' : 'You can be invited back later.'}</Confirm>}
+    {confirm?.type === 'leave' && <Confirm title={`Leave ${room.name}?`} danger confirmLabel="Leave" onClose={() => setConfirm(null)} onConfirm={async () => { if (inThisRoom) await voice.leave(); await act(() => post(`${base}/leave`)); location.hash = '#/groups'; }}>{room.myRole === 'owner' ? 'Ownership passes to the longest-standing admin or member.' : 'A friend can add you back later.'}</Confirm>}
     {confirm?.type === 'delete' && <Confirm title={`Delete ${room.name}?`} danger confirmLabel="Delete" onClose={() => setConfirm(null)} onConfirm={async () => { await act(() => del(base), 'Group deleted'); location.hash = '#/groups'; }}>The chat history and voice room are removed for everyone. This cannot be undone.</Confirm>}
     {confirm?.type === 'close' && <Confirm title="End this party?" confirmLabel="End party" onClose={() => setConfirm(null)} onConfirm={() => act(() => post(`${base}/close`), 'Party ended')}>Everyone is disconnected from voice and the chat becomes read-only.</Confirm>}
   </div>;
@@ -149,18 +149,19 @@ export function RowMenu({ items, label }) {
   </div>;
 }
 
-function InviteModal({ room, kind, onClose }) {
+/** Friends are added straight in, no invite to accept. They can leave whenever they like. */
+function AddFriendsModal({ room, kind, onClose }) {
   const n = useNexus();
+  const [added, setAdded] = useState(new Set());
   const memberIds = new Set(room.members.map(m => m.id));
-  const candidates = n.friends.friends.filter(f => !memberIds.has(f.id));
-  const [sent, setSent] = useState(new Set());
-  const invite = async (f) => {
-    try { await post(`/api/${kind}/${room.id}/invites`, { userId: f.id }); setSent(s => new Set(s).add(f.id)); }
+  const candidates = n.friends.friends.filter(f => !memberIds.has(f.id) || added.has(f.id));
+  const add = async (f) => {
+    try { await post(`/api/${kind}/${room.id}/members`, { userId: f.id }); setAdded(s => new Set(s).add(f.id)); }
     catch (e) { n.toast(e.message, 'error'); }
   };
-  return <Modal title={`Invite to ${room.name}`} onClose={onClose}>
-    {candidates.length === 0 ? <Empty icon={UserX} title="No friends to invite">Everyone you're friends with is already here.</Empty> :
+  return <Modal title={`Add friends to ${room.name}`} onClose={onClose}>
+    {candidates.length === 0 ? <Empty icon={UserX} title="No friends to add">Everyone you're friends with is already here.</Empty> :
       candidates.map(f => <div className="person-row" key={f.id}><Avatar user={f} presence={f.presence} /><div className="grow"><strong>{f.displayName}</strong><small>@{f.username}</small></div>
-        {sent.has(f.id) ? <span className="chip">Invited</span> : <Button kind="secondary" onClick={() => invite(f)}>Invite</Button>}</div>)}
+        {added.has(f.id) ? <span className="chip">Added</span> : <Button kind="secondary" onClick={() => add(f)}>Add</Button>}</div>)}
   </Modal>;
 }

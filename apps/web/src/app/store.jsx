@@ -24,7 +24,6 @@ export function NexusProvider({ children }) {
   const [boot, setBoot] = useState('loading'); // loading | signedOut | signedIn
   const [me, setMe] = useState(null);
   const [settings, setSettings] = useState(null);
-  const [requireVerify, setRequireVerify] = useState(false);
   const [myPresence, setMyPresence] = useState(null);
   const [friends, setFriends] = useState({ friends: [], incoming: [], outgoing: [] });
   const [conversations, setConversations] = useState([]);
@@ -48,7 +47,7 @@ export function NexusProvider({ children }) {
   // ---- loaders ---------------------------------------------------------------------------
   const loadMe = useCallback(async () => {
     const r = await get('/api/me');
-    setMe(r.user); setSettings(r.settings); setRequireVerify(!!r.requireEmailVerification);
+    setMe(r.user); setSettings(r.settings);
     applyTheme(r.settings?.theme);
     return r;
   }, []);
@@ -179,11 +178,11 @@ export function NexusProvider({ children }) {
   const markConversationOpen = useCallback((id) => { openConversation.current = id; }, []);
 
   const value = useMemo(() => ({
-    boot, me, setMe, settings, requireVerify, myPresence, friends, conversations, notifications, invitations, groups, parties, hosts,
+    boot, me, setMe, settings, myPresence, friends, conversations, notifications, invitations, groups, parties, hosts,
     wsState, toasts, toast, dismissToast, signOutReason, unreadMessages,
     loadMe, loadFriends, loadConversations, loadNotifications, loadInvitations, loadGroups, loadHosts, loadAll,
     setNotifications, setConversations, updateSettings, setTheme, setStatus, signOut, markConversationOpen,
-  }), [boot, me, settings, requireVerify, myPresence, friends, conversations, notifications, invitations, groups, parties, hosts, wsState, toasts, toast, dismissToast, signOutReason, unreadMessages,
+  }), [boot, me, settings, myPresence, friends, conversations, notifications, invitations, groups, parties, hosts, wsState, toasts, toast, dismissToast, signOutReason, unreadMessages,
     loadMe, loadFriends, loadConversations, loadNotifications, loadInvitations, loadGroups, loadHosts, loadAll, updateSettings, setTheme, setStatus, signOut, markConversationOpen]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -210,6 +209,8 @@ export function linkFor(n) {
     case 'message': case 'group_message': return r.conversationId ? `#/messages/${r.conversationId}` : '#/messages';
     case 'friend_request': case 'friend_accepted': return '#/friends';
     case 'group_invite': case 'party_invite': case 'voice_invite': return '#/groups';
+    case 'group_added': return r.groupId ? `#/groups/${r.groupId}` : '#/groups';
+    case 'party_added': return r.partyId ? `#/groups/${r.partyId}` : '#/groups';
     case 'queue_invite': case 'session_invite': case 'queue_position': case 'queue_turn_soon': case 'queue_offer': case 'queue_expired': case 'session_ended': case 'host_access':
       return r.hostId ? `#/queue/${r.hostId}` : '#/queue';
     case 'security': return '#/settings';

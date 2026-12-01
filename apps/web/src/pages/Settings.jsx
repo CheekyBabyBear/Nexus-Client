@@ -59,15 +59,14 @@ function Account() {
   const [busy, setBusy] = useState('');
   const run = async (k, fn) => { setBusy(k); try { await fn(); } catch (e) { n.toast(e.status === 401 || e.code === 'invalid_password' ? 'Your current password is wrong.' : e.message, 'error'); } finally { setBusy(''); } };
   return <>
-    <div className="settings-title"><div><h3>Account & security</h3><p>Signed in as {n.me.email}{n.me.emailVerified ? ' (verified)' : ' (not verified)'}</p></div></div>
-    {!n.me.emailVerified && <Button kind="secondary" onClick={() => run('v', async () => { await post('/api/auth/resend-verification'); n.toast('Verification email sent', 'good'); })} busy={busy === 'v'}>Resend verification email</Button>}
+    <div className="settings-title"><div><h3>Account & security</h3><p>Signed in as {n.me.email}</p></div></div>
     <form className="settings-block" onSubmit={e => { e.preventDefault(); run('pw', async () => { const r = await post('/api/auth/change-password', pw); setPw({ currentPassword: '', newPassword: '' }); n.toast(`Password changed${r.signedOutSessions ? `. ${r.signedOutSessions} other device(s) signed out` : ''}`, 'good'); }); }}>
       <h4>Change password</h4>
       <Field label="Current password"><input type="password" value={pw.currentPassword} onChange={e => setPw({ ...pw, currentPassword: e.target.value })} autoComplete="current-password" required /></Field>
       <Field label="New password" hint="At least 10 characters. Other devices are signed out."><input type="password" value={pw.newPassword} onChange={e => setPw({ ...pw, newPassword: e.target.value })} autoComplete="new-password" minLength={10} required /></Field>
       <Button busy={busy === 'pw'} type="submit">Change password</Button>
     </form>
-    <form className="settings-block" onSubmit={e => { e.preventDefault(); run('em', async () => { await post('/api/auth/change-email', em); setEm({ email: '', password: '' }); await n.loadMe(); n.toast('Email changed. Check your inbox to verify it.', 'good'); }); }}>
+    <form className="settings-block" onSubmit={e => { e.preventDefault(); run('em', async () => { await post('/api/auth/change-email', em); setEm({ email: '', password: '' }); await n.loadMe(); n.toast('Email changed.', 'good'); }); }}>
       <h4>Change email</h4>
       <Field label="New email"><input type="email" value={em.email} onChange={e => setEm({ ...em, email: e.target.value })} required /></Field>
       <Field label="Password"><input type="password" value={em.password} onChange={e => setEm({ ...em, password: e.target.value })} autoComplete="current-password" required /></Field>

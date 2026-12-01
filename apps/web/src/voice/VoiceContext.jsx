@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff, Loader2, AlertTriangle } from 'lucide-react';
+import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff, Phone, PhoneIncoming, Loader2, AlertTriangle } from 'lucide-react';
 import { post } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus } from '../app/store.jsx';
@@ -37,7 +37,55 @@ export function VoiceProvider({ children }) {
     await vc.join(room, { micDeviceId: prefs.mic });
     if (vc.state.micError) n.toast(vc.state.micError.message, 'error');
   }, [client, prefs.mic, prefs.speaker, n]);
-  const leave = useCallback(async () => { await vcRef.current?.leave(); }, []);
+  // ---- private DM calls ------------------------------------------------------
+  // incoming: { room, from, until }  outgoing: { room, user, until }
+  const [incoming, setIncoming] = useState(null);
+  const [outgoing, setOutgoing] = useState(null);
+  const outRef = useRef(null);
+  useEffect(() => { outRef.current = outgoing; }, [outgoing]);
+  const endRing = (room, reason) => post(`/api/voice/calls/${room}/end-ring`, { reason }).catch(() => {});
+
+  const leave = useCallback(async () => {
+    const out = outRef.current;
+    if (out) { setOutgoing(null); endRing(out.room, 'cancelled'); }
+    await vcRef.current?.leave();
+  }, []);
+
+  /** Call a friend from a DM: join the private room, then ring them. */
+  const startCall = useCallback(async (conv) => {
+    const room = `dm:${conv.id}`;
+    if (vcRef.current?.roomId === room && vcRef.current.state.status !== 'disconnected') return;
+    await join(room, conv.user?.displayName ?? 'Call');
+    const r = await post(`/api/voice/calls/${room}/ring`);
+    setOutgoing({ room, user: conv.user, until: Date.now() + (r.ringingMs ?? 45000) });
+  }, [join]);
+  const acceptCall = useCallback(async () => {
+    const inc = incoming; if (!inc) return;
+    setIncoming(null);
+    await join(inc.room, inc.from?.displayName ?? 'Call');
+  }, [incoming, join]);
+  const declineCall = useCallback(() => {
+    const inc = incoming; if (!inc) return;
+    setIncoming(null); endRing(inc.room, 'declined');
+  }, [incoming]);
+
+  // Stop "ringing" as soon as the other person shows up in the room.
+  useEffect(() => {
+    if (outgoing && state.room === outgoing.room && state.participants.some(p => !p.isLocal)) setOutgoing(null);
+  }, [outgoing, state]);
+  // Give up after the ring window.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now();
+      setIncoming(i => (i && i.until < now ? null : i));
+      const out = outRef.current;
+      if (out && out.until < now) {
+        setOutgoing(null); endRing(out.room, 'missed');
+        vcRef.current?.leave(); n.toast(`${out.user?.displayName ?? 'They'} didn't pick up.`, 'info');
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [n]);
   const toggleMute = useCallback(() => { const vc = vcRef.current; if (vc) vc.setMuted(!vc.muted); }, []);
   const toggleDeafen = useCallback(() => { const vc = vcRef.current; if (vc) vc.setDeafened(!vc.deafened); }, []);
 
@@ -61,6 +109,18 @@ export function VoiceProvider({ children }) {
         if (action === 'removed') { vcRef.current.leave(); n.toast('You were removed from the voice room.', 'info'); }
       }),
       realtime.on('voice.block', ({ userId }) => vcRef.current?.setBlocked(userId, true)),
+      realtime.on('call.ring', ({ room, from, expiresInMs }) => {
+        if (vcRef.current?.roomId === room && vcRef.current.state.status === 'connected') return;
+        setIncoming({ room, from, until: Date.now() + (expiresInMs ?? 45000) });
+      }),
+      realtime.on('call.ended_ring', ({ room, reason, by }) => {
+        setIncoming(i => (i?.room === room ? null : i));
+        const out = outRef.current;
+        if (out?.room === room && by !== n.me?.id) {
+          setOutgoing(null);
+          if (reason === 'declined') { vcRef.current?.leave(); n.toast(`${out.user?.displayName ?? 'They'} declined the call.`, 'info'); }
+        }
+      }),
     ];
     return () => offs.forEach(f => f());
   }, [n]);
@@ -70,7 +130,8 @@ export function VoiceProvider({ children }) {
   const selectSpeaker = async (id) => { setPrefs({ speaker: id }); await vcRef.current?.selectSpeaker(id); };
   const listDevices = async () => (await import('./VoiceClient.js')).VoiceClient.listDevices();
 
-  return <Ctx.Provider value={{ state, roomName, join, leave, toggleMute, toggleDeafen, selectMic, selectSpeaker, listDevices, prefs }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ state, roomName, join, leave, toggleMute, toggleDeafen, selectMic, selectSpeaker, listDevices, prefs,
+    incoming, outgoing, startCall, acceptCall, declineCall }}>{children}</Ctx.Provider>;
 }
 
 /** Always-visible voice controls while connected, on every page. */
@@ -84,7 +145,7 @@ export function VoiceDock() {
     <div className="voice-dock-info">
       <span className={`voice-dot ${s.status}`} />
       <div><strong>{v.roomName}</strong><small>
-        {s.status === 'connecting' ? 'Connecting…' : s.status === 'reconnecting' ? 'Reconnecting…' : s.status === 'error' ? (s.error?.message ?? 'Voice error') :
+        {v.outgoing?.room === s.room && s.status === 'connected' ? `Calling ${v.outgoing.user?.displayName ?? ''}…` : s.status === 'connecting' ? 'Connecting…' : s.status === 'reconnecting' ? 'Reconnecting…' : s.status === 'error' ? (s.error?.message ?? 'Voice error') :
           speaking.length ? `${speaking.map(p => nameOf(p, n)).join(', ')} speaking` : `${s.participants.length} in voice${s.pushToTalk ? ' · hold ` to talk' : ''}`}
       </small></div>
       {(s.status === 'connecting' || s.status === 'reconnecting') && <Loader2 size={14} className="spin" />}
@@ -96,6 +157,19 @@ export function VoiceDock() {
       <button className={`voice-control ${s.deafened ? 'off' : ''}`} onClick={v.toggleDeafen} aria-pressed={s.deafened} aria-label={s.deafened ? 'Undeafen' : 'Deafen'}>{s.deafened ? <HeadphoneOff size={16} /> : <Headphones size={16} />}</button>
       <button className="voice-control leave" onClick={v.leave} aria-label="Leave voice"><PhoneOff size={16} /></button>
     </div>
+  </div>;
+}
+
+/** Incoming DM call: shown on every page until answered, declined, or it stops ringing. */
+export function IncomingCall() {
+  const v = useVoice();
+  const inc = v.incoming;
+  if (!inc) return null;
+  return <div className="incoming-call" role="alertdialog" aria-label={`Incoming call from ${inc.from?.displayName ?? 'a friend'}`}>
+    <Avatar user={inc.from} size={40} />
+    <div className="incoming-call-copy"><small><PhoneIncoming size={12} /> Incoming call</small><strong>{inc.from?.displayName ?? 'A friend'}</strong></div>
+    <button className="voice-control leave" onClick={v.declineCall} aria-label="Decline call"><PhoneOff size={16} /></button>
+    <button className="voice-control accept" onClick={() => v.acceptCall().catch(() => {})} aria-label="Accept call"><Phone size={16} /></button>
   </div>;
 }
 

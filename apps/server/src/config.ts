@@ -36,8 +36,6 @@ export const config = {
   accessTokenTtlSec: num('ACCESS_TOKEN_TTL_SEC', 600),
   refreshTokenTtlDays: num('REFRESH_TOKEN_TTL_DAYS', 30),
   cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : isProd,
-  requireEmailVerification: process.env.REQUIRE_EMAIL_VERIFICATION
-    ? process.env.REQUIRE_EMAIL_VERIFICATION === 'true' : isProd,
   smtpUrl: process.env.SMTP_URL || '',
   mailFrom: str('MAIL_FROM', 'NEXUS <no-reply@localhost>'),
   uploadDir: str('UPLOAD_DIR', './uploads-data'),

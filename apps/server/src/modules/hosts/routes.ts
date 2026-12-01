@@ -18,7 +18,7 @@ export class RecordingAgentBus implements AgentBus {
 const modeSchema = z.enum(['steam', 'desktop']);
 
 export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
-  const { requireAuth, requireVerified } = makeGuards(ctx);
+  const { requireAuth } = makeGuards(ctx);
   const q = queueService(ctx);
   ctx.services.queue = q;
   ctx.services.activityOf = q.activityOf;
@@ -42,7 +42,7 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
   ctx.services.hostOwnerCheck = ownerOf;
 
   // ---- hosts ----------------------------------------------------------------------
-  app.post('/api/hosts', { preHandler: requireVerified, config: { rateLimit: { max: ctx.config.isTest ? 1000 : 5, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/hosts', { preHandler: requireAuth, config: { rateLimit: { max: ctx.config.isTest ? 1000 : 5, timeWindow: '1 minute' } } }, async (req, reply) => {
     const b = parse(z.object({ name: z.string().trim().min(1).max(50) }), req.body);
     const count = await one<any>(ctx.db, 'SELECT count(*)::int AS n FROM hosts WHERE owner_id=$1', [req.user!.id]);
     if (count.n >= 5) throw badRequest('too_many_hosts', 'You can register up to 5 PCs');
@@ -135,7 +135,7 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     const { id } = parse(z.object({ id: uuid }), req.params);
     return q.state(id, req.user!.id);
   });
-  app.post('/api/hosts/:id/queue', { preHandler: requireVerified, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+  app.post('/api/hosts/:id/queue', { preHandler: requireAuth, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const b = parse(z.object({ mode: modeSchema }), req.body);
     await q.join(id, req.user!.id, b.mode);
@@ -240,7 +240,7 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     },
   });
 
-  app.post('/api/hosts/:id/invites', { preHandler: requireVerified, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/hosts/:id/invites', { preHandler: requireAuth, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const b = parse(z.object({
       userId: uuid, kind: z.enum(['session', 'queue']), mode: modeSchema.default('steam'),

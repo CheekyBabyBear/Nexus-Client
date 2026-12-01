@@ -15,7 +15,7 @@ const TYPING_TTL_MS = 6000;
 export async function chatRoutes(app: FastifyInstance, ctx: Ctx) {
   const chat = chatService(ctx);
   ctx.services.chat = chat;
-  const { requireAuth, requireVerified } = makeGuards(ctx);
+  const { requireAuth } = makeGuards(ctx);
   const msgLimit = { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
 
   app.get('/api/conversations', { preHandler: requireAuth }, async (req) => {
@@ -50,7 +50,7 @@ export async function chatRoutes(app: FastifyInstance, ctx: Ctx) {
     };
   });
 
-  app.post('/api/conversations/dm', { preHandler: requireVerified }, async (req) => {
+  app.post('/api/conversations/dm', { preHandler: requireAuth }, async (req) => {
     const b = parse(z.object({ userId: uuid }), req.body);
     const me = req.user!.id;
     const rel = ctx.services.relations;
@@ -77,14 +77,14 @@ export async function chatRoutes(app: FastifyInstance, ctx: Ctx) {
     };
   });
 
-  app.post('/api/conversations/:id/messages', { preHandler: requireVerified, ...msgLimit }, async (req, reply) => {
+  app.post('/api/conversations/:id/messages', { preHandler: requireAuth, ...msgLimit }, async (req, reply) => {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const b = parse(z.object({ body: z.string().max(4000), clientId: z.string().max(64).optional() }), req.body);
     reply.code(201);
     return { message: await chat.send(id, req.user!.id, b) };
   });
 
-  app.post('/api/conversations/:id/images', { preHandler: requireVerified, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/conversations/:id/images', { preHandler: requireAuth, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const conv = await chat.requireMember(id, req.user!.id);
     await chat.assertCanSend(conv, req.user!.id);
@@ -160,10 +160,6 @@ export async function chatRoutes(app: FastifyInstance, ctx: Ctx) {
   const typingSeen = new Map<string, number>();
   ctx.services.ws.set('message.send', async (conn: any, msg: any) => {
     const b = parse(z.object({ conversationId: uuid, body: z.string().max(4000), clientId: z.string().max(64).optional() }), msg);
-    if (ctx.config.requireEmailVerification) {
-      const v = await one<any>(ctx.db, 'SELECT email_verified_at FROM users WHERE id=$1', [conn.userId]);
-      if (!v?.email_verified_at) throw forbidden('email_not_verified', 'Verify your email address first');
-    }
     return chat.send(b.conversationId, conn.userId, b);
   });
   ctx.services.ws.set('typing', async (conn: any, msg: any) => {

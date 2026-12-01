@@ -56,9 +56,8 @@ export async function usersRoutes(app: FastifyInstance, ctx: Ctx) {
     const u = await one<any>(ctx.db, `SELECT u.*, row_to_json(s.*) AS settings FROM users u
       JOIN user_settings s ON s.user_id = u.id WHERE u.id=$1`, [req.user!.id]);
     return {
-      user: { ...publicUser(ctx, u), email: u.email, emailVerified: !!u.email_verified_at, bio: u.bio, isAdmin: u.is_admin, createdAt: u.created_at },
+      user: { ...publicUser(ctx, u), email: u.email, bio: u.bio, isAdmin: u.is_admin, createdAt: u.created_at },
       settings: settingsOut(u.settings),
-      requireEmailVerification: ctx.config.requireEmailVerification,
     };
   });
 

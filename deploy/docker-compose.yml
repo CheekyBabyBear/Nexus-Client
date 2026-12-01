@@ -27,7 +27,6 @@ services:
       ALLOWED_ORIGINS: https://${NEXUS_DOMAIN}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       COOKIE_SECURE: "true"
-      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-NEXUS <no-reply@localhost>}
       UPLOAD_DIR: /data/uploads

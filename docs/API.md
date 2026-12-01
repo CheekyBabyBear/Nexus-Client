@@ -15,22 +15,20 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 - **Validation:** every body, query and path parameter is checked with zod. Unknown fields are dropped.
 - **Rate limits:** 600 requests per minute per IP overall, plus tighter per-route limits (auth 10/min,
   pairing 10/min, messages 60/min, stream tickets 10/min per lease, and others). A `429` carries `Retry-After`.
-- **Verification:** routes marked *verified* need a confirmed email when `REQUIRE_EMAIL_VERIFICATION=true`.
+- **No email verification:** a new account can use everything straight away. Email is only used for password reset.
 
 ## Accounts and sessions
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{ username, email, password, displayName? }`. Password: at least 10 characters, Argon2id hashed. Sends a verification email. |
+| POST | `/api/auth/register` | `{ username, email, password, displayName? }`. Password: at least 10 characters, Argon2id hashed. |
 | POST | `/api/auth/login` | `{ login (username or email), password }` → `{ accessToken, user }` and the refresh cookie. |
 | POST | `/api/auth/refresh` | Rotates the cookie → `{ accessToken }`. |
 | POST | `/api/auth/logout` | Revokes the current session. |
-| POST | `/api/auth/verify-email` | `{ token }` from the email link. |
-| POST | `/api/auth/resend-verification` | |
 | POST | `/api/auth/forgot-password` | `{ email }`. Always 200, so it does not reveal whether an account exists. |
 | POST | `/api/auth/reset-password` | `{ token, password }`. Signs out every session. |
 | POST | `/api/auth/change-password` | `{ currentPassword, newPassword }`. Signs out other sessions. |
-| POST | `/api/auth/change-email` | `{ password, email }`. Re-verification required. |
+| POST | `/api/auth/change-email` | `{ password, email }`. |
 | GET | `/api/auth/sessions` | Signed-in devices (browser, IP, last seen, `current`). |
 | DELETE | `/api/auth/sessions/:id` | Sign out one device. Its WebSockets close with code 4001. |
 | POST | `/api/auth/sessions/revoke-others` | |
@@ -52,7 +50,7 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 | Method | Path |
 | --- | --- |
 | GET | `/api/friends` (friends with presence, plus incoming and outgoing requests) |
-| POST | `/api/friends/requests` `{ username }` (*verified*) |
+| POST | `/api/friends/requests` `{ username }` |
 | POST | `/api/friends/requests/:id/accept`, `/reject`; DELETE `/api/friends/requests/:id` (cancel) |
 | DELETE | `/api/friends/:userId` |
 | GET / POST | `/api/blocks`, DELETE `/api/blocks/:userId`. A block removes friendship, pending requests, invitations and the PC access grants between the two users. |
@@ -64,7 +62,7 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 | GET | `/api/conversations` | DMs, group and party chats with unread counts. |
 | POST | `/api/conversations/dm` | `{ userId }`. Respects blocks. |
 | GET | `/api/conversations/:id/messages?before=&limit=` | Newest first. |
-| POST | `/api/conversations/:id/messages` | `{ body, clientId? }` (*verified*). `clientId` makes retries idempotent. |
+| POST | `/api/conversations/:id/messages` | `{ body, clientId? }`. `clientId` makes retries idempotent. |
 | POST | `/api/conversations/:id/images` | multipart, 5 MB max, re-encoded. |
 | POST | `/api/conversations/:id/read` | `{ messageId }`. |
 | PATCH | `/api/conversations/:id` | `{ muted }`. |
@@ -77,15 +75,16 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 | --- | --- | --- |
 | GET / POST | `/api/groups` | Create: `{ name, description?, visibility }`. |
 | GET / PATCH / DELETE | `/api/groups/:id` | |
-| POST | `/api/groups/:id/avatar`, `/invites {userIds}`, `/leave`, `/transfer {userId}` | |
+| POST | `/api/groups/:id/avatar`, `/members {userId}`, `/leave`, `/transfer {userId}` | `/members` adds a friend straight in, no invite to accept. Friends only, never a blocked user, and members need `membersCanInvite`. |
 | PATCH / DELETE | `/api/groups/:id/members/:userId` | Role (`owner`, `admin`, `member`) or remove. |
 | GET / POST | `/api/parties` | Short-lived party with its own chat and voice; optional `hostId`. |
-| GET | `/api/parties/:id`; POST `/close`, `/leave`, `/invites`; PATCH / DELETE `/members/:userId` | |
+| GET | `/api/parties/:id`; POST `/close`, `/leave`, `/members {userId}`; PATCH / DELETE `/members/:userId` | Friends are added straight in. |
 | GET | `/api/invitations` | Pending invitations (group, party, voice, queue, session). |
 | POST | `/api/invitations/:id/accept`, `/decline`; DELETE `/api/invitations/:id` | |
 | POST | `/api/voice/token` | `{ room }` → `{ url, token }` for LiveKit after a membership check. The token lasts 10 minutes and only grants that room. |
 | GET | `/api/voice/rooms/:room` | Participants. |
-| POST | `/api/voice/rooms/:room/invites`, `/mute`, `/remove` | Moderation is for owners and admins. |
+| POST | `/api/voice/rooms/:room/invites`, `/mute`, `/remove` | Moderation is for owners and admins. Not for DM calls. |
+| POST | `/api/voice/calls/dm:<conversationId>/ring`, `/end-ring {reason}` | Private DM call. The room is only for the two people in the DM, while they are friends and neither has blocked the other. Ringing sends `call.ring` to the other person; `end-ring` (declined, cancelled, missed) sends `call.ended_ring` to both. Blocking or unfriending hangs up. |
 | POST | `/api/voice/webhook` | LiveKit only (signed). |
 
 ## Notifications
@@ -97,13 +96,13 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 
 | Method | Path | Who | Notes |
 | --- | --- | --- | --- |
-| GET / POST | `/api/hosts` | any / *verified* | Hosts you own or were granted. |
+| GET / POST | `/api/hosts` | any | Hosts you own or were granted. |
 | GET / PATCH / DELETE | `/api/hosts/:id` | owner (GET: anyone with access) | Settings: `name`, `steamEnabled`, `desktopEnabled`, `offerTimeoutSec` (15–600), `graceSec` (10–900). Spectators are off by default. |
 | POST | `/api/hosts/:id/pairing` | owner | Returns a one-time code (10 minutes). A new code replaces the old one. |
 | GET / DELETE | `/api/hosts/:id/devices[/:deviceId]` | owner | Unpairing disconnects the agent at once. |
 | GET / POST / DELETE | `/api/hosts/:id/access[/:userId]` | owner | Explicit grants: `{ userId, canView, canInput, canController, expiresAt? }`. **Friendship never grants access.** |
 | GET | `/api/hosts/:id/queue` | access | Queue, current lease, your position. |
-| POST | `/api/hosts/:id/queue` | access, *verified* | Join (FIFO). A rejoin cooldown applies after you decline or let an offer expire. |
+| POST | `/api/hosts/:id/queue` | access | Join (FIFO). A rejoin cooldown applies after you decline or let an offer expire. |
 | DELETE | `/api/hosts/:id/queue/me` | | Leave. |
 | POST | `/api/hosts/:id/queue/offer/accept`, `/decline` | offered user | Race-safe: per-host advisory lock plus a partial unique index. |
 | POST | `/api/hosts/:id/heartbeat` | lease holder | `{ leaseId }` every 10 s (the WebSocket `lease.heartbeat` is preferred). |

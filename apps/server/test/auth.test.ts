@@ -15,7 +15,7 @@ describe('registration and login', () => {
     const me = await a.req('GET', '/api/me');
     expect(me.status).toBe(200);
     expect(me.body.user.username).toBe('alice');
-    expect(me.body.user.emailVerified).toBe(false);
+    expect(me.body.user.emailVerified).toBeUndefined();
     expect(me.body.settings.theme).toBe('nexus');
   });
 
@@ -119,14 +119,13 @@ describe('sessions', () => {
   });
 });
 
-describe('email verification and password reset', () => {
-  it('verifies email with the emailed link token (single use)', async () => {
-    const a = await register(env.base, 'verifyme');
-    const mail = env.server.ctx.mailer.outbox.findLast(m => m.to === 'verifyme@example.com' && m.subject.includes('Verify'))!;
-    const token = mail.text.match(/token=([A-Za-z0-9_-]+)/)![1];
-    expect((await http(env.base, 'POST', '/api/auth/verify-email', { token })).status).toBe(200);
-    expect((await http(env.base, 'POST', '/api/auth/verify-email', { token })).status).toBe(400);
-    expect((await a.req('GET', '/api/me')).body.user.emailVerified).toBe(true);
+describe('no email verification; password reset', () => {
+  it('sends no verification email and needs none to use the app', async () => {
+    const a = await register(env.base, 'noverify');
+    expect(env.server.ctx.mailer.outbox.some(m => m.to === 'noverify@example.com')).toBe(false);
+    expect((await http(env.base, 'POST', '/api/auth/verify-email', { token: 'x'.repeat(20) })).status).toBe(404);
+    expect((await a.req('POST', '/api/groups', { name: 'Straight in' })).status).toBe(201);
+    expect((await a.req('POST', '/api/hosts', { name: 'My PC' })).status).toBe(201);
   });
 
   it('resets the password, signs out every session, and does not reveal unknown emails', async () => {

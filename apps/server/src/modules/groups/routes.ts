@@ -9,15 +9,13 @@ import { loadPublicUsers } from '../users/routes.js';
 
 type Role = 'owner' | 'admin' | 'member';
 const rank: Record<Role, number> = { owner: 3, admin: 2, member: 1 };
-const INVITE_TTL_SEC = 7 * 86400;
-const PARTY_INVITE_TTL_SEC = 2 * 3600;
 
 /**
  * Groups (persistent communities with chat + voice room) and parties (short-lived gaming
  * get-togethers with their own chat + voice room). They share role logic but are separate tables.
  */
 export async function groupsRoutes(app: FastifyInstance, ctx: Ctx) {
-  const { requireAuth, requireVerified } = makeGuards(ctx);
+  const { requireAuth } = makeGuards(ctx);
   const chat = ctx.services.chat;
   const inv = ctx.services.invitations;
 
@@ -88,18 +86,32 @@ export async function groupsRoutes(app: FastifyInstance, ctx: Ctx) {
     return outcome;
   }
 
-  async function inviteToRoom(kind: Kind, id: string, fromId: string, fromUsername: string, toId: string) {
+  /**
+   * Add a friend straight into a group or party, no invitation step. Only friends can be added,
+   * and never someone either side has blocked. They can leave at any time.
+   */
+  async function addFriend(kind: Kind, id: string, fromId: string, fromUsername: string, toId: string) {
     const rel = ctx.services.relations;
-    if (!(await rel.areFriends(fromId, toId))) throw forbidden('not_friends', 'You can only invite friends');
-    const invitation = await tx(ctx.db, async (c) => {
+    if (fromId === toId) throw badRequest('already_member', 'Already a member');
+    if (await rel.isBlockedEither(fromId, toId)) throw forbidden('not_friends', 'You can only add friends');
+    if (!(await rel.areFriends(fromId, toId))) throw forbidden('not_friends', 'You can only add friends');
+    const name = await tx(ctx.db, async (c) => {
+      const row = await one<any>(c, `SELECT name${kind === 'party' ? ', status' : ''} FROM ${T[kind].table} WHERE id=$1 FOR UPDATE`, [id]);
+      if (!row) throw notFound(`${kind}_not_found`);
+      if (kind === 'party' && row.status !== 'open') throw badRequest('party_closed', 'This party has ended');
       if (await roleOf(kind, id, toId, c)) throw conflict('already_member', 'Already a member');
-      return inv.create(c, {
-        kind, fromId, toId, ...(kind === 'group' ? { groupId: id } : { partyId: id }),
-        ttlSec: kind === 'group' ? INVITE_TTL_SEC : PARTY_INVITE_TTL_SEC,
-      });
+      await addMember(c, kind, id, toId);
+      // Any old pending invite for the same room is now moot.
+      await c.query(`UPDATE invitations SET status='revoked' WHERE status='pending' AND to_id=$1 AND ${T[kind].fk}=$2`, [toId, id]);
+      return row.name as string;
     });
-    await inv.announce(invitation, fromUsername);
-    return invitation;
+    await emitChanged(kind, id);
+    const u = await one<any>(ctx.db, 'SELECT display_name FROM users WHERE id=$1', [toId]);
+    await chat.systemMessage(await convId(kind, id), `${fromUsername} added ${u.display_name} to the ${kind}`);
+    await ctx.services.notify?.(toId, {
+      kind: kind === 'group' ? 'group_added' : 'party_added', title: `${fromUsername} added you to ${name}`,
+      actorId: fromId, ref: kind === 'group' ? { groupId: id } : { partyId: id },
+    });
   }
 
   async function detail(kind: Kind, id: string, viewer: string) {
@@ -194,7 +206,7 @@ export async function groupsRoutes(app: FastifyInstance, ctx: Ctx) {
     };
   });
 
-  app.post('/api/groups', { preHandler: requireVerified, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/groups', { preHandler: requireAuth, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const b = parse(z.object({ name: z.string().trim().min(1).max(50), description: z.string().trim().max(300).optional() }), req.body);
     const id = await tx(ctx.db, async (c) => {
       const g = await one<any>(c, 'INSERT INTO groups(name, description, owner_id) VALUES ($1,$2,$3) RETURNING id', [b.name, b.description || null, req.user!.id]);
@@ -233,15 +245,15 @@ export async function groupsRoutes(app: FastifyInstance, ctx: Ctx) {
     return { avatarUrl: ctx.services.uploads.url(key) };
   });
 
-  app.post('/api/groups/:id/invites', { preHandler: requireVerified, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/groups/:id/members', { preHandler: requireAuth, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const b = parse(z.object({ userId: uuid }), req.body);
     const role = await requireRole('group', id, req.user!.id, 'member');
     const g = await one<any>(ctx.db, 'SELECT members_can_invite FROM groups WHERE id=$1', [id]);
-    if (role === 'member' && !g.members_can_invite) throw forbidden('insufficient_role', 'Only admins can invite to this group');
-    const i = await inviteToRoom('group', id, req.user!.id, req.user!.username, b.userId);
+    if (role === 'member' && !g.members_can_invite) throw forbidden('insufficient_role', 'Only admins can add people to this group');
+    await addFriend('group', id, req.user!.id, req.user!.username, b.userId);
     reply.code(201);
-    return { invitationId: i.id };
+    return { ok: true };
   });
 
   app.patch('/api/groups/:id/members/:userId', { preHandler: requireAuth }, async (req) => {
@@ -304,7 +316,7 @@ export async function groupsRoutes(app: FastifyInstance, ctx: Ctx) {
     return { parties: await Promise.all(rows.map(r => detail('party', r.id, req.user!.id))) };
   });
 
-  app.post('/api/parties', { preHandler: requireVerified, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/parties', { preHandler: requireAuth, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const b = parse(z.object({ name: z.string().trim().min(1).max(50), groupId: uuid.optional(), hostId: uuid.optional() }), req.body);
     if (b.groupId) await requireRole('group', b.groupId, req.user!.id, 'member');
     if (b.hostId && ctx.services.hostVisibleTo && !(await ctx.services.hostVisibleTo(b.hostId, req.user!.id))) throw notFound('host_not_found', 'Host not found');
@@ -324,15 +336,13 @@ export async function groupsRoutes(app: FastifyInstance, ctx: Ctx) {
     return { party: await detail('party', id, req.user!.id) };
   });
 
-  app.post('/api/parties/:id/invites', { preHandler: requireVerified, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/parties/:id/members', { preHandler: requireAuth, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const b = parse(z.object({ userId: uuid }), req.body);
     await requireRole('party', id, req.user!.id, 'member');
-    const p = await one<any>(ctx.db, 'SELECT status FROM parties WHERE id=$1', [id]);
-    if (p.status !== 'open') throw badRequest('party_closed', 'This party has ended');
-    const i = await inviteToRoom('party', id, req.user!.id, req.user!.username, b.userId);
+    await addFriend('party', id, req.user!.id, req.user!.username, b.userId);
     reply.code(201);
-    return { invitationId: i.id };
+    return { ok: true };
   });
 
   app.patch('/api/parties/:id/members/:userId', { preHandler: requireAuth }, async (req) => {
