@@ -22,15 +22,13 @@ name Tailscale assigns.
 
 ## Run the setup
 
-Open **PowerShell as administrator**:
+Run this (it asks for administrator rights by itself):
 
 ```powershell
-cd C:\nexus-client
-Set-ExecutionPolicy -Scope Process Bypass
-.\installer\setup-server-pc.ps1
+powershell -ExecutionPolicy Bypass -File C:\nexus-client\idk-master\setup.ps1
 ```
 
-The script:
+It builds the host agent (installing Go if needed), then runs `installer\setup-server-pc.ps1`, which:
 1. Installs or starts Docker Desktop. On a first install, restart Windows, open Docker Desktop once, then run the script again.
 2. Installs Tailscale and names this PC `nexus-client`. A browser window asks you to sign in.
 3. Asks for the LiveKit URL, key and secret.
