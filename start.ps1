@@ -64,6 +64,18 @@ try {
   }
   Ok 'Docker is running.'
 
+  # Older setups only allowed the LiveKit project URL in the page's CSP, but LiveKit Cloud moves each
+  # call to a regional *.livekit.cloud server, so voice failed with "Could not reach the voice server".
+  try {
+    $lines = Get-Content -LiteralPath $envFile
+    $csp = $lines | Where-Object { $_ -match '^LIVEKIT_CSP=' } | Select-Object -First 1
+    if ($csp -and $csp -match 'livekit\.(cloud|run)' -and $csp -notmatch '\*\.livekit\.cloud') {
+      $fixed = $lines | ForEach-Object { if ($_ -match '^LIVEKIT_CSP=') { "$_ wss://*.livekit.cloud https://*.livekit.cloud wss://*.livekit.run https://*.livekit.run" } else { $_ } }
+      Set-Content -LiteralPath $envFile -Value $fixed -Encoding ascii
+      Ok 'Allowed LiveKit Cloud regional servers for voice.'
+    }
+  } catch { Warn "Could not update LIVEKIT_CSP in deploy\.env.pc ($($_.Exception.Message)). Run start.ps1 as administrator once." }
+
   Step 'NEXUS server'
   $compose = @('compose', '-f', (Join-Path $deploy 'docker-compose.pc.yml'), '--env-file', $envFile)
   & docker @compose up -d
