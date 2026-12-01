@@ -125,5 +125,6 @@ Streaming through Apollo and opening Steam have also been tested on a real gamin
 
 ## License
 
-[MIT](LICENSE). Sunshine, Apollo, moonlight-web-stream, Tailscale and LiveKit are separate projects
-under their own licenses, and they are downloaded at setup.
+Proprietary, all rights reserved. See [LICENSE](LICENSE). Nobody may copy, modify or share this code
+without written permission from the owner. Sunshine, Apollo, moonlight-web-stream, Tailscale and LiveKit
+are separate projects under their own licenses, and they are downloaded at setup.
