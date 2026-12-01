@@ -18,6 +18,8 @@ and phones. Only one person plays at a time, and the server enforces it.
 
 ```
 setup.ps1      One-command setup and update for a Windows PC (server + gaming host)
+start.ps1      Starts everything after a reboot (no admin)
+startup.ps1    Adds start.ps1 to Windows Startup apps (-Remove to undo)
 apps/web       React 19 + Vite web app
 apps/server    Fastify + PostgreSQL API, WebSockets, queue/lease engine
 host-agent     Windows host agent (Go)
@@ -53,6 +55,16 @@ account and a free [LiveKit Cloud](https://cloud.livekit.io) project.
 It installs and configures, in order: Docker Desktop, Tailscale, the NEXUS server containers, Go
 (to build the agent), Sunshine (or uses Apollo if it is installed), the moonlight-web-stream browser
 streamer, and the NEXUS host agent, which starts hidden at sign-in.
+
+**Starting it:** after a reboot, run `start.ps1` (no admin needed). It starts Docker Desktop, the
+server, the public address and the host agent, whichever are not running yet:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+**Start automatically at sign-in:** run `startup.ps1` once. It adds NEXUS to your Windows Startup apps
+(Settings > Apps > Startup), running `start.ps1` hidden. `startup.ps1 -Remove` turns it off.
 
 **Updating:** pull the latest code and run `setup.ps1` again. It keeps your secrets, database and
 pairings. Press Enter at the pairing-code prompt to update only the server, or give a new code to
