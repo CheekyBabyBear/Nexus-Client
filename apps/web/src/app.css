@@ -221,3 +221,18 @@ a.primary-btn,a.secondary-btn{text-decoration:none}
 .profile-bio{font-size:12px;line-height:1.5;color:var(--soft)}.profile-meta{display:flex;gap:14px;font-size:10px;color:var(--muted);flex-wrap:wrap}.profile-meta span{display:flex;gap:5px;align-items:center}
 @media (max-width:560px){.heading-orb{display:none}}
 .friends-layout>*,.groups-layout>*,.queue-layout>*,.settings-layout>*{min-width:0}
+/* Whole PC launcher settings */
+.launcher-picked{display:grid;gap:7px}
+.launcher-chip{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0}
+.launcher-chip strong{flex:1;min-width:0;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.launcher-chip .icon-btn{width:30px;height:30px}
+.launcher-chip .icon-btn:disabled{opacity:.35;cursor:default}
+.launcher-icon{width:30px;height:30px;flex:0 0 auto;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#101018;display:grid;place-items:center;font-weight:800;font-size:13px}
+.launcher-apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px;margin-top:12px;max-height:420px;overflow:auto}
+.launcher-app{display:flex;align-items:center;gap:9px;padding:8px;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0}
+.launcher-app:has(input:checked){border-color:var(--accent);background:rgba(var(--accent-rgb),.08)}
+.launcher-app input{accent-color:var(--accent)}
+.launcher-app .grow{min-width:0}
+.launcher-app strong,.launcher-app small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.launcher-app strong{font-size:11px}
+.launcher-app small{font-size:9px;color:var(--muted);margin-top:3px}

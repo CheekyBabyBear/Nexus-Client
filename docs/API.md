@@ -119,6 +119,9 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 | POST | `/api/hosts/:id/games/refresh` | owner | |
 | POST | `/api/hosts/:id/games/:appId/launch` | holder, Steam mode | Only an app in the reported library. |
 | POST | `/api/hosts/:id/steam/bigpicture` | holder | |
+| GET | `/api/hosts/:id/launcher` | owner | `{ enabled, theme, shortcuts: [key], apps: [{ key, name, folder }], syncedAt }`. Apps are what the agent found on the PC. |
+| PUT | `/api/hosts/:id/launcher` | owner | `{ enabled, theme: nexus, geforce or steam, shortcuts: [key] }`, up to 24, each one an app the agent reported. |
+| POST | `/api/hosts/:id/launcher/refresh` | owner | Asks the agent to look for apps again. |
 
 ## Realtime WebSocket
 
@@ -150,6 +153,6 @@ Server → client events: `message.new`, `message.deleted`, `conversation.read`,
   the agent signs it with its private key, and the server verifies it against the stored public key.
 - Server → agent commands are typed and lease checked: `session.start`, `session.stop`, `session.sync`,
   `session.suspend`, `session.resume`, `session.mode`, `steam.launch`, `steam.bigpicture`,
-  `steam.refresh`, `host.unpaired`. There is no command that runs arbitrary programs or shell.
+  `steam.refresh`, `launcher.config`, `apps.refresh`, `host.unpaired`. There is no command that runs arbitrary programs or shell.
 - Agent → server: `info`, `session.started`, `session.stopped`, `lease.heartbeat`, `steam.library`,
-  `steam.game`, `steam.result`.
+  `steam.game`, `steam.result`, `apps.list`.

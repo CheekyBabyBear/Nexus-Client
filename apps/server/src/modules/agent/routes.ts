@@ -183,7 +183,8 @@ export async function agentRoutes(app: FastifyInstance, ctx: Ctx) {
 
   async function hostConfig(hostId: string) {
     const h = await one<any>(ctx.db, 'SELECT steam_enabled, desktop_enabled FROM hosts WHERE id=$1', [hostId]);
-    return { steamEnabled: h?.steam_enabled, desktopEnabled: h?.desktop_enabled, publicUrl: ctx.config.publicUrl };
+    const launcher = await ctx.services.launcherConfig?.(hostId);
+    return { steamEnabled: h?.steam_enabled, desktopEnabled: h?.desktop_enabled, publicUrl: ctx.config.publicUrl, launcher };
   }
 
   async function dispatch(c: AgentConn, msg: any) {

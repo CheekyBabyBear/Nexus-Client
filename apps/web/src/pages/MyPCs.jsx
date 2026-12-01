@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Server, Plus, KeyRound, Monitor, Trash2, ShieldCheck, Copy, UserPlus, History, Settings2, Unplug, Cpu } from 'lucide-react';
-import { del, get, patch, post } from '../api/client.js';
+import { Server, Plus, KeyRound, Monitor, Trash2, ShieldCheck, Copy, UserPlus, History, Settings2, Unplug, Cpu, LayoutGrid, RefreshCw, ArrowUp, ArrowDown, X, Check } from 'lucide-react';
+import { del, get, patch, post, put } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
-import { useNexus } from '../app/store.jsx';
+import { useNexus, THEMES } from '../app/store.jsx';
 import { Avatar, Button, Confirm, Countdown, Empty, Field, Modal, Spinner, Toggle, timeAgo } from '../components/ui.jsx';
 
 export default function MyPCs({ hostId }) {
@@ -51,11 +51,12 @@ function HostAdmin({ hostId }) {
     <div className="panel-card">
       <div className="pc-card-top"><div className="pc-ident"><div className="pc-icon"><Monitor size={21} /></div><div><strong>{s.host.name}</strong><span>{s.host.online ? 'Host agent connected' : 'Host agent offline'}</span></div></div>
         <span className={`status-pill ${s.host.online ? 'online' : ''}`}><span className="status-dot" />{s.host.online ? 'ONLINE' : 'OFFLINE'}</span></div>
-      <div className="tabs mt" role="tablist">{[['setup', 'Setup'], ['access', 'Access'], ['settings', 'Settings'], ['history', 'History']].map(([id, l]) =>
+      <div className="tabs mt" role="tablist">{[['setup', 'Setup'], ['access', 'Access'], ['launcher', 'Launcher'], ['settings', 'Settings'], ['history', 'History']].map(([id, l]) =>
         <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>{l}</button>)}</div>
     </div>
     {tab === 'setup' && <Setup s={s} />}
     {tab === 'access' && <Access hostId={hostId} />}
+    {tab === 'launcher' && <LauncherTab hostId={hostId} online={s.host.online} />}
     {tab === 'settings' && <HostSettings s={s} onSaved={setS} />}
     {tab === 'history' && <HistoryTab hostId={hostId} />}
   </div>;
@@ -139,6 +140,72 @@ function GrantModal({ hostId, existing, onClose }) {
       <div className="modal-actions"><Button kind="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Give access</Button></div>
     </>}
   </Modal>;
+}
+
+const MAX_SHORTCUTS = 24;
+
+function LauncherTab({ hostId, online }) {
+  const n = useNexus();
+  const [d, setD] = useState(null);
+  const [f, setF] = useState(null);
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const load = () => get(`/api/hosts/${hostId}/launcher`).then(r => { setD(r); setF(cur => cur ?? { enabled: r.enabled, theme: r.theme, shortcuts: r.shortcuts }); }, e => n.toast(e.message, 'error'));
+  useEffect(() => { load(); return realtime.on('host.apps', m => { if (m.hostId === hostId) { setRefreshing(false); load(); } }); }, [hostId]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d || !f) return <div className="panel-card"><Spinner /></div>;
+  const names = new Map(d.apps.map(a => [a.key, a]));
+  const chosen = f.shortcuts.filter(k => names.has(k));
+  const picked = new Set(chosen);
+  const needle = q.trim().toLowerCase();
+  const list = d.apps.filter(a => !needle || a.name.toLowerCase().includes(needle) || (a.folder ?? '').toLowerCase().includes(needle));
+  const set = (shortcuts) => setF({ ...f, shortcuts });
+  const toggle = (k) => {
+    if (picked.has(k)) return set(chosen.filter(x => x !== k));
+    if (chosen.length >= MAX_SHORTCUTS) { n.toast(`Up to ${MAX_SHORTCUTS} shortcuts.`, 'error'); return; }
+    set([...chosen, k]);
+  };
+  const move = (i, by) => { const a = [...chosen]; const j = i + by; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; set(a); };
+  const refresh = async () => {
+    try { const r = await post(`/api/hosts/${hostId}/launcher/refresh`); if (r.ok) { setRefreshing(true); setTimeout(() => setRefreshing(false), 15000); } else n.toast('The PC is offline.', 'error'); }
+    catch (e) { n.toast(e.message, 'error'); }
+  };
+  const save = async () => {
+    setBusy(true);
+    try { const r = await put(`/api/hosts/${hostId}/launcher`, { ...f, shortcuts: chosen }); setF(r); n.toast(online ? 'Saved. The PC has the new launcher.' : 'Saved. The PC gets it when it comes online.', 'good'); }
+    catch (e) { n.toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  return <>
+    <div className="panel-card">
+      <div className="panel-title"><div><h3>Whole PC launcher</h3><p>When someone starts a Whole PC session, a window with these shortcuts opens on the PC. It closes when the session ends.</p></div><LayoutGrid size={18} /></div>
+      <Toggle label="Open the launcher in Whole PC sessions" checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} />
+      <div className="theme-cards" role="radiogroup" aria-label="Launcher theme">{THEMES.map(t =>
+        <button key={t.id} type="button" role="radio" aria-checked={f.theme === t.id} className={`theme-card ${f.theme === t.id ? 'chosen' : ''}`} onClick={() => setF({ ...f, theme: t.id })}>
+          <div className={`theme-preview ${t.id}`}><i /><i /><i /></div><strong>{t.label}</strong><small>{t.note}</small>
+          {f.theme === t.id && <span className="theme-check"><Check size={12} /></span>}</button>)}</div>
+    </div>
+    <div className="panel-card">
+      <div className="panel-title"><div><h3>Shortcuts in the launcher</h3><p>{chosen.length} of {MAX_SHORTCUTS}. They appear in this order.</p></div></div>
+      {chosen.length === 0 ? <p className="muted small">None yet. Pick apps from the list below.</p> :
+        <div className="launcher-picked">{chosen.map((k, i) => <div className="launcher-chip" key={k}>
+          <span className="launcher-icon">{names.get(k).name.trim()[0]?.toUpperCase() ?? '?'}</span><strong>{names.get(k).name}</strong>
+          <button className="icon-btn" aria-label={`Move ${names.get(k).name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={13} /></button>
+          <button className="icon-btn" aria-label={`Move ${names.get(k).name} down`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}><ArrowDown size={13} /></button>
+          <button className="icon-btn" aria-label={`Remove ${names.get(k).name}`} onClick={() => toggle(k)}><X size={13} /></button></div>)}</div>}
+      <div className="modal-actions"><Button busy={busy} onClick={save}>Save launcher</Button></div>
+    </div>
+    <div className="panel-card">
+      <div className="panel-title"><div><h3>Apps on this PC</h3><p>Found in the PC's Start Menu and on its desktop{d.syncedAt ? `, checked ${timeAgo(d.syncedAt)}` : ''}.</p></div>
+        <Button kind="secondary" busy={refreshing} onClick={refresh}><RefreshCw size={13} /> Refresh</Button></div>
+      {d.apps.length === 0 ? <Empty icon={LayoutGrid} title="No apps found yet">{online ? 'Click Refresh to look again.' : 'The list appears once the PC is online.'}</Empty> : <>
+        <div className="search-row"><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search apps" aria-label="Search apps" /></div>
+        <div className="launcher-apps">{list.map(a => <label className="launcher-app" key={a.key}>
+          <input type="checkbox" checked={picked.has(a.key)} onChange={() => toggle(a.key)} />
+          <span className="launcher-icon">{a.name.trim()[0]?.toUpperCase() ?? '?'}</span>
+          <span className="grow"><strong>{a.name}</strong>{a.folder && <small>{a.folder}</small>}</span></label>)}</div>
+      </>}
+    </div>
+  </>;
 }
 
 function HostSettings({ s, onSaved }) {

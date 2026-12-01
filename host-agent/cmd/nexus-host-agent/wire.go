@@ -120,6 +120,12 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 		h.modules = append(h.modules, mod)
 		h.onConn = append(h.onConn, onConn)
 	}
+	// The launcher module goes first: it only looks at session.mode and lets Steam handle it too.
+	lm := newLauncherModule(ctx, a)
+	h.modules = append([]func(control.Command) bool{lm.handle}, h.modules...)
+	h.onConn = append(h.onConn, lm.onConn)
+	a.mgr.OnChange(lm.onLease)
+	a.extras = append(a.extras, lm.l.Close)
 
 	// While the player is connected through the gateway, the PC itself vouches for the lease, so a
 	// closed NEXUS tab does not end a live stream.
