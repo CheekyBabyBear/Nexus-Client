@@ -164,7 +164,9 @@ async function main() {
   writeFileSync(path.join(steamRoot, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"\n{\n "0" { "path" "${steamRoot}" }\n}\n`);
   for (const [id, name] of [[620, 'Portal 2'], [570, 'Dota 2'], [1086940, "Baldur's Gate 3"]]) writeFileSync(path.join(steamRoot, 'steamapps', `appmanifest_${id}.acf`), `"AppState"\n{\n "appid" "${id}"\n "name" "${name}"\n "StateFlags" "4"\n "installdir" "${name}"\n}\n`);
   const saved = JSON.parse(readFileSync(cfg, 'utf8')); saved.steam = { path: steamRoot }; writeFileSync(cfg, JSON.stringify(saved), { mode: 0o600 });
-  const agent = start('agent', bin, ['run', '--config', cfg, '--simulate-streaming']);
+  const appsDir = path.join(tmp, 'Start Menu'); mkdirSync(path.join(appsDir, 'Discord Inc'), { recursive: true });
+  for (const f of ['Discord Inc/Discord.lnk', 'Discord Inc/Uninstall Discord.lnk', 'Spotify.lnk']) writeFileSync(path.join(appsDir, f), 'x');
+  const agent = start('agent', bin, ['run', '--config', cfg, '--simulate-streaming'], { env: { NEXUS_APPS_DIRS: appsDir } });
   await A.getByText('Host agent connected').waitFor({ timeout: 15000 });
   log('✓ PC paired with the code from the UI; agent online');
 
@@ -174,6 +176,18 @@ async function main() {
   await A.locator('.modal').getByRole('button', { name: 'Give access' }).click();
   await A.locator('.person-row', { hasText: 'Bob' }).waitFor();
   log('✓ access granted to a friend explicitly');
+
+  // Whole PC launcher: pick shortcuts from the apps the agent found, choose a theme, save.
+  await A.getByRole('tab', { name: 'Launcher' }).click();
+  await A.locator('.launcher-app', { hasText: 'Spotify' }).waitFor({ timeout: 15000 });
+  assert.equal(await A.locator('.launcher-app', { hasText: 'Uninstall' }).count(), 0);
+  await A.locator('.launcher-app', { hasText: 'Spotify' }).click();
+  await A.locator('.launcher-app', { hasText: 'Discord' }).click();
+  await A.getByRole('radio', { name: /Steam/ }).click();
+  await A.getByRole('button', { name: 'Save launcher' }).click();
+  await until(() => /launcher: 2 shortcuts, steam theme/.test(agent.output()), 'agent got the launcher settings');
+  await shot(A, '04b-launcher');
+  log('✓ launcher shortcuts and theme picked from the apps on the PC and sent to the agent');
 
   // 7. Bob plays: queue -> offer -> accept -> agent starts -> stream page and library.
   await B.goto(WEB + '/#/queue');
@@ -192,6 +206,11 @@ async function main() {
   await B.getByRole('button', { name: 'Play Portal 2' }).click();
   await until(() => /rungameid\/620/.test(agent.output()), 'agent launched Portal 2');
   log('✓ queue → offer → accept → agent confirmed → stream page with the real library → launch');
+  await B.getByRole('radio', { name: 'Whole PC' }).click();
+  await until(() => /launcher: window opened/.test(agent.output()), 'launcher opened for Whole PC');
+  await B.getByRole('radio', { name: 'Steam' }).click();
+  await until(async () => (await B.getByRole('radio', { name: 'Steam' }).getAttribute('aria-checked')) === 'true', 'back in Steam mode');
+  log('✓ switching to Whole PC opens the launcher on the PC');
 
   // Owner can't take over someone else's stream link.
   const leaseId = (await db.query(`SELECT id FROM host_leases WHERE state='active'`)).rows[0].id;

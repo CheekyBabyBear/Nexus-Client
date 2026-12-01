@@ -80,6 +80,10 @@ schtasks /End /TN "NEXUS Host Agent"; schtasks /Run /TN "NEXUS Host Agent"
   library in NEXUS and it launches through Steam. When they quit, Big Picture comes back. When the session
   ends, that game's processes are closed (unsaved progress can be lost) and Big Picture closes.
 - **Whole PC mode:** the player sees the desktop. They can switch modes without losing their turn.
+- **Launcher (Whole PC mode):** when a Whole PC session starts, a small window with shortcuts opens on the
+  PC, in the NEXUS, GeForce or Steam theme. The owner picks the shortcuts and the theme in
+  **My PCs > Launcher**, from the apps the agent finds in the Start Menu and on the desktop. The window
+  closes when the session ends or the player switches to Steam mode. It needs Microsoft Edge or Chrome.
 
 Some games refuse remote play, virtual controllers or input injection (anti-cheat, DRM, launchers
 that need a sign-in). NEXUS does not bypass that.

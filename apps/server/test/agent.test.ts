@@ -345,3 +345,55 @@ describe('steam mode', () => {
     agent.ws.close();
   });
 });
+
+describe('whole PC launcher', () => {
+  const K = (n: number) => n.toString(16).padStart(16, '0');
+  async function setup() {
+    const { owner, host, code } = await hostWithCode();
+    const k = keypair();
+    const r = await pair(code, k.raw);
+    const agent = connect(r.body.deviceId, k.privateKey);
+    const w = await agent.next('welcome');
+    expect(w.config.launcher).toMatchObject({ enabled: true, theme: 'nexus', apps: [] });
+    agent.send({ type: 'apps.list', apps: [
+      { key: K(1), name: 'Discord', folder: 'Discord Inc' },
+      { key: K(2), name: 'Spotify' },
+      { key: 'C:\\Windows\\cmd.exe', name: 'evil' },
+      { key: K(3), name: 'x'.repeat(500) },
+    ] });
+    await agent.next('launcher.config');
+    return { owner, host, agent };
+  }
+
+  it('lists only valid apps the agent found, and only to the owner', async () => {
+    const { owner, host, agent } = await setup();
+    const g = await owner.req('GET', `/api/hosts/${host.id}/launcher`);
+    expect(g.status).toBe(200);
+    expect(g.body.apps.map((a: any) => a.name)).toEqual(['Discord', 'Spotify']);
+    expect(g.body).toMatchObject({ enabled: true, theme: 'nexus', shortcuts: [] });
+    const other = await register(env.base);
+    expect((await other.req('GET', `/api/hosts/${host.id}/launcher`)).status).toBe(404);
+    expect((await other.req('PUT', `/api/hosts/${host.id}/launcher`, { enabled: true, theme: 'steam', shortcuts: [] })).status).toBe(404);
+    agent.ws.close();
+  });
+
+  it('saves shortcuts and theme, pushes them to the agent, and refuses anything not on the PC', async () => {
+    const { owner, host, agent } = await setup();
+    const bad = await owner.req('PUT', `/api/hosts/${host.id}/launcher`, { enabled: true, theme: 'steam', shortcuts: [K(9)] });
+    expect(bad.body.error).toBe('unknown_app');
+    expect((await owner.req('PUT', `/api/hosts/${host.id}/launcher`, { enabled: true, theme: 'steam', shortcuts: ['notepad.exe'] })).status).toBe(400);
+    expect((await owner.req('PUT', `/api/hosts/${host.id}/launcher`, { enabled: true, theme: 'pink', shortcuts: [] })).status).toBe(400);
+    const ok = await owner.req('PUT', `/api/hosts/${host.id}/launcher`, { enabled: true, theme: 'geforce', shortcuts: [K(2), K(1)] });
+    expect(ok.status).toBe(200);
+    expect(await agent.next('launcher.config')).toMatchObject({ enabled: true, theme: 'geforce', apps: [{ key: K(2), name: 'Spotify' }, { key: K(1), name: 'Discord' }] });
+
+    // An app that disappears from the PC drops out of the launcher.
+    agent.send({ type: 'apps.list', apps: [{ key: K(1), name: 'Discord' }] });
+    expect((await agent.next('launcher.config')).apps).toEqual([{ key: K(1), name: 'Discord' }]);
+    expect((await owner.req('GET', `/api/hosts/${host.id}/launcher`)).body.shortcuts).toEqual([K(1)]);
+
+    expect((await owner.req('POST', `/api/hosts/${host.id}/launcher/refresh`)).body.ok).toBe(true);
+    await agent.next('apps.refresh');
+    agent.ws.close();
+  });
+});

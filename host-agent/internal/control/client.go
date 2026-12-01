@@ -38,9 +38,10 @@ type Welcome struct {
 	HostID                string `json:"hostId"`
 	StreamTicketPublicKey string `json:"streamTicketPublicKey"`
 	Config                struct {
-		SteamEnabled   bool   `json:"steamEnabled"`
-		DesktopEnabled bool   `json:"desktopEnabled"`
-		PublicURL      string `json:"publicUrl"`
+		SteamEnabled   bool            `json:"steamEnabled"`
+		DesktopEnabled bool            `json:"desktopEnabled"`
+		PublicURL      string          `json:"publicUrl"`
+		Launcher       json.RawMessage `json:"launcher,omitempty"`
 	} `json:"config"`
 }
 
