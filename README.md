@@ -1,34 +1,93 @@
 # NEXUS
 
-Social cloud gaming for a group of friends and one Windows gaming PC. Friends chat, form groups
-and parties, talk in voice, and take turns playing the PC from any browser, including Chromebooks.
+Social cloud gaming for a group of friends and one Windows gaming PC. Friends chat, form groups and
+parties, talk in voice, and take turns playing the PC from any browser, including phones and Chromebooks.
 Only one person plays at a time, and the server enforces it.
 
-- **Accounts:** email verification, password reset, Argon2id, device sessions you can revoke.
-- **Social:** profiles with privacy, friends and blocking, live presence, real-time DMs and group chat,
-  groups and parties with roles, invitations, and a notification center.
-- **Voice:** LiveKit (WebRTC) with TURN, on your server, never on the gaming PC.
-- **Playing:** a FIFO queue per PC with offers, heartbeats, a grace period and owner controls. Single-use
-  stream tickets. Eco, Balanced and Quality modes with codec detection and H.264 fallback. Steam mode
-  (Big Picture and your real library) and Whole PC mode.
-- **Host:** a small Go agent with key-based pairing, Sunshine and moonlight-web-stream, a Windows installer.
+It can run entirely on the gaming PC for free, with no domain and no router port forwarding.
+
+## Set it up (free, on your own PC)
+
+You need a free [Tailscale](https://tailscale.com) account and a free [LiveKit Cloud](https://cloud.livekit.io)
+project (for voice). Neither needs your real name.
+
+1. On GitHub, use **Code > Download ZIP** and unzip it, for example to `C:\nexus-client`.
+2. Run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\nexus-client\idk-master\setup.ps1
+   ```
+
+That one script builds the host agent, installs Docker Desktop and Tailscale, starts the server, and
+publishes it at `https://nexus-client.<your-tailnet>.ts.net`. Then it pairs the PC as the gaming host,
+installing Sunshine and the browser streamer. It asks you for:
+- the LiveKit URL, key and secret,
+- a pairing code: open your NEXUS address, create an account, then go to **My PCs > Add a PC > Create pairing code**,
+- your Sunshine login, and the PIN it shows, which you type into Sunshine's PIN tab.
+
+It is safe to run again. After a first Docker install, restart Windows and run the same command again.
+The details are in [docs/HOST-ON-PC.md](docs/HOST-ON-PC.md).
+
+Afterwards, share your address with friends. They sign up there, and you give them access in
+**My PCs > Access**. Being your friend is never enough on its own.
+
+**Updating:** download the latest code and run `setup.ps1` again. It keeps your secrets, database and
+pairings. Press Enter at the pairing-code prompt to update only the server.
+
+### How the PC is wired
+
+| Piece | Where | Reachable from |
+| --- | --- | --- |
+| NEXUS web + API | Docker, `127.0.0.1:8080` | `https://<host>/` via Tailscale Funnel |
+| Stream gateway (agent) | `127.0.0.1:9443` | `https://<host>/nexus` and `/stream` via Funnel |
+| Browser streamer | `127.0.0.1:8090/stream` | only through the gateway, for the signed-in player |
+| Sunshine / Apollo | `127.0.0.1`, web UI `https://localhost:47990` | this PC only |
+| Voice | LiveKit Cloud | browsers directly |
+
+### Troubleshooting
+
+- **The mouse jumps back when testing on the gaming PC itself:** this is expected, because the stream
+  controls the same mouse you are holding. Test from another device.
+- **"It's your turn!" keeps coming back after Accept:** the agent couldn't start the session. Usually the
+  Sunshine or Apollo login saved in the agent is wrong. Run `installer\install.ps1` again.
+- **The stream page is white, or says it tried all transport types:** run `setup.ps1` again. It puts the
+  streamer on `127.0.0.1:8090` and has it reach Sunshine on `127.0.0.1`.
+- **Choppy on school Wi-Fi:** pick Eco or Balanced. WebSocket mode goes through Tailscale's relay, which
+  adds some delay.
+
+## What's in it
+
+- **Accounts:** email verification, password reset, Argon2id passwords, and device sessions you can revoke.
+- **Social:** profiles with privacy settings, friends and blocking, live presence, real-time DMs and group
+  chat, groups and parties with roles, invitations, and a notification center.
+- **Voice:** LiveKit (WebRTC) with TURN, on LiveKit Cloud or your own server, never on the gaming PC.
+- **Playing:** a first-come queue per PC with offers, heartbeats, a grace period and owner controls.
+  Single-use stream tickets. Eco, Balanced and Quality presets.
+- **Two modes:** Steam mode (Big Picture and your real Steam library) and Whole PC mode (the desktop).
+- **Whole PC launcher:** a window of app shortcuts opens on the PC during Whole PC sessions. You pick the
+  apps and the theme in **My PCs > Launcher**.
+- **Works on school Wi-Fi:** everything runs over HTTPS on port 443, and the stream can use WebSockets
+  when the network blocks the faster WebRTC video.
+- **Host:** a small Go agent with key-based pairing. It works with Sunshine or Apollo and
+  moonlight-web-stream, and it has a Windows installer.
 - **Themes:** NEXUS (violet), GeForce (green) and Steam (ice blue), saved to your account.
 
+## Repository
+
 ```
+setup.ps1      One-step setup on a Windows PC (server + gaming host)
 apps/web       React 19 + Vite web app
-apps/server    Fastify + PostgreSQL API, WebSockets, queue/lease engine
-host-agent     Windows host agent (Go)
-installer      install.ps1 + Inno Setup installer for the gaming PC
-deploy         Docker Compose: Caddy, server, Postgres, LiveKit
+apps/server    Fastify + PostgreSQL API, WebSockets, queue and lease engine
+host-agent     Windows host agent (Go): sessions, stream gateway, Steam, launcher
+installer      install.ps1 (gaming host), setup-server-pc.ps1 (server), Inno Setup installer
+deploy         Docker Compose: Caddy, server, Postgres, LiveKit (VPS) and the PC variant
 e2e            Browser and agent end-to-end tests
 docs           Architecture, API, security, deployment, Windows host, testing
 ```
 
-## Start here
+## Other ways to run it
 
-- Free, all on your own PC: [docs/HOST-ON-PC.md](docs/HOST-ON-PC.md)
-- Run the cloud side on a VPS: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
-- Set up the gaming PC: [docs/WINDOWS-HOST.md](docs/WINDOWS-HOST.md)
+- Server on a VPS with your own domain: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- A gaming PC separate from the server: [docs/WINDOWS-HOST.md](docs/WINDOWS-HOST.md)
 - How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - API and realtime events: [docs/API.md](docs/API.md)
 - Security model: [docs/SECURITY.md](docs/SECURITY.md)
@@ -42,10 +101,16 @@ npm install
 npm run dev:server   # :4000
 npm run dev:web      # :5173
 npm test             # server tests (TEST_DATABASE_URL)
+cd host-agent && go test ./...
 ```
 
 ## Status
 
-Everything in CI runs against real services: PostgreSQL, LiveKit, the real Go agent and two real
-browsers. Encoding with Sunshine, moonlight-web-stream video, Steam on Windows and reaching the
-PC from the internet need the actual gaming PC. [docs/TESTING.md](docs/TESTING.md) lists what to check there.
+CI runs everything against real services: PostgreSQL, LiveKit, the real Go agent and two real browsers.
+Streaming through Apollo and opening Steam have also been tested on a real gaming PC.
+[docs/TESTING.md](docs/TESTING.md) lists the rest of the hardware checklist. Some games block remote play or input injection (anti-cheat, DRM), and NEXUS does not get around that.
+
+## License
+
+[MIT](LICENSE). Sunshine, Apollo, moonlight-web-stream, Tailscale and LiveKit are separate projects
+under their own licenses, and they are downloaded at setup.
