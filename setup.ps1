@@ -76,6 +76,10 @@ $serverArgs = @{}
 if ($SkipHostPairing) { $serverArgs.SkipHostPairing = $true }
 & (Join-Path $root 'installer\setup-server-pc.ps1') @serverArgs
 
+Step 'Start at sign-in'
+$auto = (Read-Host '    Start NEXUS by itself when you sign in to Windows? [Y/n]').Trim()
+if ($auto -notmatch '^(n|no)$') { & (Join-Path $root 'startup.ps1') } else { Write-Host '    Skipped. Run startup.ps1 any time to turn it on, and start.ps1 to start NEXUS by hand.' }
+
 Step 'All done'
 Write-Host '    Share your NEXUS address with friends. They sign up there, and you give them access in My PCs > Access.'
 Write-Host '    In My PCs > Launcher, pick the apps that open on the PC during Whole PC sessions.'

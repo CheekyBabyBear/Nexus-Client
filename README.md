@@ -30,6 +30,18 @@ The details are in [docs/HOST-ON-PC.md](docs/HOST-ON-PC.md).
 Afterwards, share your address with friends. They sign up there, and you give them access in
 **My PCs > Access**. Being your friend is never enough on its own.
 
+**Starting it:** `start.ps1` starts everything (Docker and the server, the public address, Sunshine or
+Apollo, and the host agent) and tells you what's running. Run `startup.ps1` once to have that happen
+by itself when you sign in to Windows; `startup.ps1 -Remove` turns it off. `setup.ps1` offers to do
+this for you at the end.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\nexus-client\idk-master\start.ps1     # start now
+powershell -ExecutionPolicy Bypass -File C:\nexus-client\idk-master\startup.ps1   # start at sign-in
+```
+
+Keep the PC signed in. Locking it is fine. The host agent runs in your session so it can open games.
+
 **Updating:** download the latest code and run `setup.ps1` again. It keeps your secrets, database and
 pairings. Press Enter at the pairing-code prompt to update only the server.
 
@@ -75,6 +87,7 @@ pairings. Press Enter at the pairing-code prompt to update only the server.
 
 ```
 setup.ps1      One-step setup on a Windows PC (server + gaming host)
+start.ps1      Starts everything after setup; startup.ps1 runs it at sign-in
 apps/web       React 19 + Vite web app
 apps/server    Fastify + PostgreSQL API, WebSockets, queue and lease engine
 host-agent     Windows host agent (Go): sessions, stream gateway, Steam, launcher
