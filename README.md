@@ -77,6 +77,9 @@ pairings. Press Enter at the pairing-code prompt to update only the server.
 - **Two modes:** Steam mode (Big Picture and your real Steam library) and Whole PC mode (the desktop).
 - **Whole PC launcher:** a window of app shortcuts opens on the PC during Whole PC sessions. You pick the
   apps and the theme in **My PCs > Launcher**.
+- **NEXUS Launcher app:** the same shortcut window as a normal app you open yourself from the desktop or
+  Start Menu. Pick apps and a theme inside it with **Edit shortcuts**. `setup.ps1` installs it, or run
+  `install-launcher.ps1`.
 - **Works on school Wi-Fi:** everything runs over HTTPS on port 443, and the stream can use WebSockets
   when the network blocks the faster WebRTC video.
 - **Host:** a small Go agent with key-based pairing. It works with Sunshine or Apollo and

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en" data-theme="nexus">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS Launcher</title>
+<style>
+:root{color-scheme:dark;--bg:#090a10;--panel:#12131e;--panel2:#171825;--line:#252638;--text:#f5f3ff;--muted:#9292a8;--accent:#9b7cff;--accent-rgb:155,124,255;--accent2:#c0adff}
+:root[data-theme="geforce"]{--bg:#080a08;--panel:#11160f;--panel2:#171e13;--line:#293222;--text:#f4f7ef;--muted:#929b88;--accent:#76b900;--accent-rgb:118,185,0;--accent2:#a6e34b}
+:root[data-theme="steam"]{--bg:#0b111b;--panel:#121e2d;--panel2:#172638;--line:#273b50;--text:#edf5ff;--muted:#8ea4ba;--accent:#66c0f4;--accent-rgb:102,192,244;--accent2:#a4dcff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text);background:radial-gradient(ellipse at 80% -10%,rgba(var(--accent-rgb),.16),transparent 45%),var(--bg);display:flex;flex-direction:column;user-select:none}
+header{display:flex;align-items:center;gap:12px;padding:22px 28px 8px}
+.mark{width:38px;height:38px;border-radius:11px;background:var(--accent);color:#101018;display:grid;place-items:center;font-weight:800;box-shadow:0 6px 24px rgba(var(--accent-rgb),.3)}
+.brand strong{display:block;letter-spacing:2.5px;font-size:17px}
+.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:1.4px;margin-top:2px}
+.clock{margin-left:auto;font-size:22px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+main{flex:1;overflow:auto;padding:16px 28px 28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.tile{border:1px solid var(--line);background:linear-gradient(145deg,var(--panel),var(--panel2));border-radius:16px;padding:18px 12px 14px;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:12px;cursor:pointer;font:inherit;transition:transform .15s,border-color .15s,box-shadow .15s;min-width:0}
+.tile:hover,.tile:focus-visible{transform:translateY(-3px);border-color:var(--accent);box-shadow:0 10px 30px rgba(var(--accent-rgb),.18);outline:none}
+.tile.busy{opacity:.6}
+.icon{width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg,rgba(var(--accent-rgb),.9),var(--accent2));color:#101018;display:grid;place-items:center;font-size:28px;font-weight:800}
+.name{font-size:13px;font-weight:600;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note{color:var(--muted);font-size:13px;text-align:center;margin-top:40px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s}
+.toast.show{opacity:1}
+.bar{display:flex;gap:8px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:8px 14px;font:inherit;font-size:13px;cursor:pointer}
+.btn:hover,.btn:focus-visible{border-color:var(--accent);outline:none}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#101018;font-weight:700}
+.clock{margin-left:auto}
+.edit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px;min-width:0}
+.card h3{margin:0 0 4px;font-size:14px}.card p{margin:0 0 10px;color:var(--muted);font-size:12px}
+.themes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.theme{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:8px 12px;font:inherit;font-size:12px;cursor:pointer;display:flex;gap:8px;align-items:center}
+.theme[aria-checked="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.sw{width:12px;height:12px;border-radius:50%}
+input[type=search]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px 10px;font:inherit;font-size:13px;margin-bottom:8px}
+.list{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:var(--panel2);font-size:13px;min-width:0}
+.row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row small{color:var(--muted)}
+.mini{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:7px;width:28px;height:26px;cursor:pointer;font:inherit}
+.mini:hover{border-color:var(--accent)}.mini:disabled{opacity:.35;cursor:default}
+@media(max-width:700px){.edit{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">N</div>
+  <div class="brand"><strong>NEXUS</strong><small>LAUNCHER</small></div>
+  <div class="clock" id="clock"></div>
+  <div class="bar" id="bar"><button class="btn" id="editBtn" type="button">Edit shortcuts</button></div>
+</header>
+<main>
+  <div id="home"><div class="grid" id="grid"></div><p class="note" id="note" hidden></p></div>
+  <div id="editor" hidden>
+    <div class="edit">
+      <section class="card">
+        <h3>Theme</h3>
+        <div class="themes" id="themes" role="radiogroup" aria-label="Theme"></div>
+        <h3>Your shortcuts</h3><p id="count"></p>
+        <div class="list" id="chosen"></div>
+      </section>
+      <section class="card">
+        <h3>Apps on this PC</h3><p>From the Start Menu and the desktop.</p>
+        <input type="search" id="search" placeholder="Search apps" aria-label="Search apps">
+        <div class="list" id="all"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -71,6 +71,9 @@ try {
 } finally { Pop-Location }
 Ok "Agent built: $agentExe"
 
+Step 'NEXUS Launcher (shortcut window for Whole PC streams)'
+& (Join-Path $root 'install-launcher.ps1')
+
 # ---- 2 and 3. Server, public address, and this PC as the gaming host -------------------------------
 $serverArgs = @{}
 if ($SkipHostPairing) { $serverArgs.SkipHostPairing = $true }
