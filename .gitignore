@@ -9,3 +9,4 @@ coverage/
 uploads-data/
 host-agent/bin/
 .DS_Store
+installer/*.exe

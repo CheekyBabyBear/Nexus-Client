@@ -109,7 +109,13 @@ if ($existing['LIVEKIT_URL'] -and $existing['LIVEKIT_API_KEY'] -and $existing['L
   $sec = Read-Host '    API secret' -AsSecureString
   $lkSecret = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
 }
+# A cut-off paste into the hidden prompt leaves a 1-character secret, and every voice login then fails with 401.
+if ($lkKey -notmatch '^API[A-Za-z0-9]{8,}$') { throw 'That does not look like a LiveKit API key (it starts with API). Run setup again and paste the key from LiveKit Cloud > Settings > API Keys.' }
+if ($lkSecret.Length -lt 20) { throw "The LiveKit API secret is only $($lkSecret.Length) characters long, so the paste was probably cut off. Run setup again and paste the full secret (right-click or Ctrl+V once)." }
 $lkHost = ([Uri]($lkUrl -replace '^wss://', 'https://')).Host
+# LiveKit Cloud moves each call to a regional server (wss://<project>.<region>.production.livekit.cloud),
+# so the page must be allowed to connect to every livekit.cloud subdomain, not just the project URL.
+$lkCsp = if ($lkHost -match '\.livekit\.(cloud|run)$') { "wss://$lkHost https://$lkHost wss://*.livekit.cloud https://*.livekit.cloud wss://*.livekit.run https://*.livekit.run" } else { "wss://$lkHost https://$lkHost" }
 
 # ---- 4. Secrets and settings ----------------------------------------------------------------------
 Step 'Secrets'
@@ -120,8 +126,7 @@ $values = [ordered]@{
   LIVEKIT_URL                = $lkUrl
   LIVEKIT_API_KEY            = $lkKey
   LIVEKIT_API_SECRET         = $lkSecret
-  LIVEKIT_CSP                = "wss://$lkHost https://$lkHost"
-  REQUIRE_EMAIL_VERIFICATION = $(if ($existing['REQUIRE_EMAIL_VERIFICATION']) { $existing['REQUIRE_EMAIL_VERIFICATION'] } else { 'false' })
+  LIVEKIT_CSP                = $lkCsp
   SMTP_URL                   = $(if ($existing['SMTP_URL']) { $existing['SMTP_URL'] } else { '' })
   MAIL_FROM                  = $(if ($existing['MAIL_FROM']) { $existing['MAIL_FROM'] } else { 'NEXUS <no-reply@localhost>' })
 }

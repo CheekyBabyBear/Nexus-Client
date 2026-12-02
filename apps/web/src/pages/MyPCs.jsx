@@ -179,6 +179,7 @@ function LauncherTab({ hostId, online }) {
     <div className="panel-card">
       <div className="panel-title"><div><h3>Whole PC launcher</h3><p>When someone starts a Whole PC session, a window with these shortcuts opens on the PC. It closes when the session ends.</p></div><LayoutGrid size={18} /></div>
       <Toggle label="Open the launcher in Whole PC sessions" checked={f.enabled} onChange={v => setF({ ...f, enabled: v })} />
+      {f.enabled && f.shortcuts.length === 0 && <p className="form-error" role="status">The launcher won't open until you pick at least one shortcut below and save.</p>}
       <div className="theme-cards" role="radiogroup" aria-label="Launcher theme">{THEMES.map(t =>
         <button key={t.id} type="button" role="radio" aria-checked={f.theme === t.id} className={`theme-card ${f.theme === t.id ? 'chosen' : ''}`} onClick={() => setF({ ...f, theme: t.id })}>
           <div className={`theme-preview ${t.id}`}><i /><i /><i /></div><strong>{t.label}</strong><small>{t.note}</small>

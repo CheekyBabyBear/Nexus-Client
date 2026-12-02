@@ -96,7 +96,9 @@ func (l *Launcher) Active() bool {
 func (l *Launcher) Show() error {
 	l.mu.Lock()
 	if !l.cfg.Enabled || len(l.cfg.Apps) == 0 {
+		enabled, n := l.cfg.Enabled, len(l.cfg.Apps)
 		l.mu.Unlock()
+		log.Printf("launcher: not opening (enabled=%v, %d shortcuts); pick shortcuts in My PCs > Launcher", enabled, n)
 		return nil
 	}
 	if err := l.listenLocked(); err != nil {
@@ -111,7 +113,13 @@ func (l *Launcher) Show() error {
 	l.active = true
 	url := l.urlLocked()
 	l.mu.Unlock()
-	return l.win.Open(url)
+	if err := l.win.Open(url); err != nil {
+		l.mu.Lock()
+		l.active = false // let the next session try again
+		l.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // Hide closes the window and invalidates the token. Safe to call at any time.
