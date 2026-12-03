@@ -7,12 +7,15 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/CheekyBabyBear/idk/host-agent/internal/config"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/control"
+	"github.com/CheekyBabyBear/idk/host-agent/internal/filelock"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/gateway"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/session"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/steam"
@@ -132,6 +135,17 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 	h.onConn = append(h.onConn, lm.onConn)
 	a.mgr.OnChange(lm.onLease)
 	a.extras = append(a.extras, lm.l.Close)
+
+	// View-and-run-only players: lock the personal folders during their turn.
+	dirs := filelock.DefaultDirs
+	if simulate {
+		dirs = func() ([]string, []string) { return filepath.SplitList(os.Getenv("NEXUS_LOCK_DIRS")), nil }
+	}
+	fm := newFileLockModule(a, cfg.Path(), dirs)
+	h.modules = append([]func(control.Command) bool{fm.handle}, h.modules...)
+	a.mgr.BeforeAllow(fm.beforeAllow)
+	a.mgr.OnChange(fm.onLease)
+	a.extras = append(a.extras, fm.close)
 
 	// While the player is connected through the gateway, the PC itself vouches for the lease, so a
 	// closed NEXUS tab does not end a live stream.

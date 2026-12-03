@@ -43,6 +43,15 @@ and end concurrently against real PostgreSQL.
 - Blocking someone removes friendship, pending requests and invitations, and revokes PC grants between you.
 - The PC owner manages the queue but cannot open a stream into someone else's session (403).
 - Input permissions (keyboard, mouse, controller) from the grant are applied to Sunshine for each session.
+- **View and run files only** (`canChangeFiles: false` on a grant): the server puts `files: false` in
+  the lease, and the host agent locks the personal folders (Desktop, Documents, Downloads, Pictures,
+  Music, Videos for the user and Public, plus OneDrive) with a Windows deny rule for the interactive
+  user covering create, write, append and delete, before the player's stream is let in. If the lock
+  can't be applied, the session does not start. `Documents\My Games` stays writable for game saves.
+  The lock is recorded in `filelock.json` next to the agent config and removed at the end of the turn,
+  or at the next agent start after a crash. Limits: other drives are not locked (Steam libraries need
+  write access), and a player who can run an elevated program on an administrator account could
+  remove the rule. For a hard guarantee, run the host session under a standard Windows account.
 - Games can be launched only from the library the agent discovered on that PC, only by the
   current player, and only in Steam mode. Launches go through `steam.exe steam://rungameid/<id>`
   with no shell. At session end only processes under `steamapps/common/<game>` are closed.

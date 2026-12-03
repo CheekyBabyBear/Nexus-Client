@@ -103,6 +103,7 @@ function Access({ hostId }) {
   const n = useNexus();
   const [grants, setGrants] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const load = () => get(`/api/hosts/${hostId}/access`).then(r => setGrants(r.grants));
   useEffect(() => { load(); }, [hostId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -111,33 +112,36 @@ function Access({ hostId }) {
     <div className="panel-title"><div><h3>Who can play</h3><p>Only people listed here can queue for this PC. Being your friend is not enough.</p></div><Button kind="secondary" onClick={() => setAdding(true)}><UserPlus size={13} /> Give access</Button></div>
     {!grants ? <Spinner /> : live.length === 0 ? <Empty icon={ShieldCheck} title="Nobody else has access" /> :
       live.map(g => <div className="person-row" key={g.user.id}><Avatar user={g.user} /><div className="grow"><strong>{g.user.displayName}</strong>
-        <small>{[g.canInput ? 'Keyboard & mouse' : 'View only', g.canController ? 'Controller' : null].filter(Boolean).join(' · ')}{g.expiresAt ? ` · until ${new Date(g.expiresAt).toLocaleString()}` : ''}</small></div>
+        <small>{[g.canInput ? 'Keyboard & mouse' : 'View only', g.canController ? 'Controller' : null, g.canChangeFiles === false ? 'View & run files only' : null].filter(Boolean).join(' · ')}{g.expiresAt ? ` · until ${new Date(g.expiresAt).toLocaleString()}` : ''}</small></div>
+        <Button kind="secondary" onClick={() => setEditing(g)}>Edit</Button>
         <Button kind="secondary" onClick={() => setConfirm(g)}>Revoke</Button></div>)}
+    {editing && <GrantModal hostId={hostId} existing={new Set()} edit={editing} onClose={() => { setEditing(null); load(); }} />}
     {adding && <GrantModal hostId={hostId} existing={new Set(live.map(g => g.user.id))} onClose={() => { setAdding(false); load(); }} />}
     {confirm && <Confirm title={`Revoke ${confirm.user.displayName}'s access?`} danger confirmLabel="Revoke" onClose={() => setConfirm(null)} onConfirm={async () => { await del(`/api/hosts/${hostId}/access/${confirm.user.id}`); await load(); n.toast('Access revoked', 'good'); }}>If they're playing, their session ends right away. They're also removed from the queue.</Confirm>}
   </div>;
 }
 
-function GrantModal({ hostId, existing, onClose }) {
+function GrantModal({ hostId, existing, edit, onClose }) {
   const n = useNexus();
-  const [user, setUser] = useState(null);
-  const [perm, setPerm] = useState({ canInput: true, canController: true });
-  const [expires, setExpires] = useState('');
+  const [user, setUser] = useState(edit?.user ?? null);
+  const [perm, setPerm] = useState(edit ? { canInput: edit.canInput, canController: edit.canController, canChangeFiles: edit.canChangeFiles !== false } : { canInput: true, canController: true, canChangeFiles: true });
+  const [expires, setExpires] = useState(edit?.expiresAt ? new Date(new Date(edit.expiresAt).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
   const [busy, setBusy] = useState(false);
   const friends = n.friends.friends.filter(f => !existing.has(f.id));
   const save = async () => {
     setBusy(true);
-    try { await post(`/api/hosts/${hostId}/access`, { userId: user.id, canView: true, ...perm, expiresAt: expires ? new Date(expires).toISOString() : null }); n.toast(`${user.displayName} can now queue for this PC`, 'good'); onClose(); }
+    try { await post(`/api/hosts/${hostId}/access`, { userId: user.id, canView: true, ...perm, expiresAt: expires ? new Date(expires).toISOString() : null }); n.toast(edit ? `Updated ${user.displayName}'s access` : `${user.displayName} can now queue for this PC`, 'good'); onClose(); }
     catch (e) { n.toast(e.message, 'error'); setBusy(false); }
   };
-  return <Modal title="Give access" onClose={onClose}>
+  return <Modal title={edit ? 'Change access' : 'Give access'} onClose={onClose}>
     {!user ? (friends.length === 0 ? <Empty title="No friends to add">You can only give access to friends.</Empty> :
       friends.map(f => <button className="person-row person-pick" key={f.id} onClick={() => setUser(f)}><Avatar user={f} /><div className="grow"><strong>{f.displayName}</strong><small>@{f.username}</small></div></button>)) : <>
-      <div className="person-row"><Avatar user={user} /><div className="grow"><strong>{user.displayName}</strong></div><button className="text-btn" onClick={() => setUser(null)}>Change</button></div>
+      <div className="person-row"><Avatar user={user} /><div className="grow"><strong>{user.displayName}</strong></div>{!edit && <button className="text-btn" onClick={() => setUser(null)}>Change</button>}</div>
       <Toggle label="Keyboard and mouse" hint="Off means view-only, which can't take a turn (spectators are disabled)" checked={perm.canInput} onChange={v => setPerm(p => ({ ...p, canInput: v }))} />
       <Toggle label="Controllers" checked={perm.canController} onChange={v => setPerm(p => ({ ...p, canController: v }))} />
+      <Toggle label="Create, edit and delete files" hint="Off means they can open and run files but can't change them. Your Desktop, Documents, Downloads, Pictures, Music and Videos are locked during their turn. Game saves in Documents\My Games still work." checked={perm.canChangeFiles} onChange={v => setPerm(p => ({ ...p, canChangeFiles: v }))} />
       <Field label="Access ends (optional)"><input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)} min={new Date(Date.now() + 60000).toISOString().slice(0, 16)} /></Field>
-      <div className="modal-actions"><Button kind="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>Give access</Button></div>
+      <div className="modal-actions"><Button kind="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>{edit ? 'Save' : 'Give access'}</Button></div>
     </>}
   </Modal>;
 }

@@ -95,17 +95,23 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     await ownerOf(id, req.user!.id);
     const rows = await many<any>(ctx.db, `SELECT * FROM host_access_grants WHERE host_id=$1 AND revoked_at IS NULL ORDER BY created_at`, [id]);
     const users = await loadPublicUsers(ctx, rows.map(r => r.user_id));
-    return { grants: rows.map(r => ({ user: users.get(r.user_id), canView: r.can_view, canInput: r.can_input, canController: r.can_controller, expiresAt: r.expires_at, createdAt: r.created_at, expired: r.expires_at && new Date(r.expires_at) < new Date() })) };
+    return { grants: rows.map(r => ({ user: users.get(r.user_id), canView: r.can_view, canInput: r.can_input, canController: r.can_controller, canChangeFiles: r.can_change_files, expiresAt: r.expires_at, createdAt: r.created_at, expired: r.expires_at && new Date(r.expires_at) < new Date() })) };
   });
 
   const grantSchema = z.object({
     userId: uuid, canView: z.boolean().default(true), canInput: z.boolean().default(true), canController: z.boolean().default(true),
+    canChangeFiles: z.boolean().default(true),
     expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
   });
   async function grant(c: Queryable, hostId: string, ownerId: string, g: z.infer<typeof grantSchema>) {
     await c.query(`UPDATE host_access_grants SET revoked_at=now() WHERE host_id=$1 AND user_id=$2 AND revoked_at IS NULL`, [hostId, g.userId]);
-    await c.query(`INSERT INTO host_access_grants(host_id, user_id, can_view, can_input, can_controller, granted_by, expires_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7)`, [hostId, g.userId, g.canView, g.canInput, g.canController, ownerId, g.expiresAt ?? null]);
+    await c.query(`INSERT INTO host_access_grants(host_id, user_id, can_view, can_input, can_controller, can_change_files, granted_by, expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [hostId, g.userId, g.canView, g.canInput, g.canController, g.canChangeFiles, ownerId, g.expiresAt ?? null]);
+    // If they're playing right now, the new file permission applies to this turn too (the agent
+    // locks or unlocks the folders at once), not only to the next one.
+    const live = await one<any>(c, `UPDATE host_leases SET permissions = permissions || jsonb_build_object('files', $3::boolean)
+      WHERE host_id=$1 AND user_id=$2 AND state IN ('offered','starting','active','grace') RETURNING id, state`, [hostId, g.userId, g.canChangeFiles]);
+    if (live && live.state !== 'offered') ctx.services.agentBus?.send(hostId, { type: 'session.permissions', leaseId: live.id, files: g.canChangeFiles });
   }
 
   app.post('/api/hosts/:id/access', { preHandler: requireAuth }, async (req) => {
@@ -115,7 +121,7 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     if (b.userId === host.owner_id) throw badRequest('owner_has_access', 'You already own this PC');
     if (!(await ctx.services.relations.areFriends(req.user!.id, b.userId))) throw forbidden('not_friends', 'You can only give PC access to friends');
     await grant(ctx.db, id, req.user!.id, b);
-    await audit(ctx.db, req.user!.id, 'host.access_granted', req.ip, { hostId: id, userId: b.userId, input: b.canInput, controller: b.canController });
+    await audit(ctx.db, req.user!.id, 'host.access_granted', req.ip, { hostId: id, userId: b.userId, input: b.canInput, controller: b.canController, files: b.canChangeFiles });
     await ctx.services.notify?.(b.userId, { kind: 'host_access', title: `${req.user!.username} gave you access to ${host.name}`, body: 'You can now join the queue for this PC.', actorId: req.user!.id, ref: { hostId: id } });
     return { ok: true };
   });
@@ -215,7 +221,7 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
       if (!host || host.owner_id !== i.from_id) throw forbidden('not_host_owner', 'This invitation is no longer valid');
       await grant(c, i.host_id, i.from_id, {
         userId: i.to_id, canView: i.permissions.view !== false, canInput: i.permissions.input !== false,
-        canController: i.permissions.controller !== false, expiresAt: i.permissions.grantExpiresAt ?? null,
+        canController: i.permissions.controller !== false, canChangeFiles: i.permissions.files !== false, expiresAt: i.permissions.grantExpiresAt ?? null,
       });
       return { hostId: i.host_id, mode: i.permissions.mode ?? 'steam' };
     },
@@ -244,7 +250,7 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const b = parse(z.object({
       userId: uuid, kind: z.enum(['session', 'queue']), mode: modeSchema.default('steam'),
-      permissions: z.object({ view: z.boolean().default(true), input: z.boolean().default(true), controller: z.boolean().default(true) }).default({ view: true, input: true, controller: true }),
+      permissions: z.object({ view: z.boolean().default(true), input: z.boolean().default(true), controller: z.boolean().default(true), files: z.boolean().default(true) }).default({ view: true, input: true, controller: true, files: true }),
       expiresInSec: z.number().int().min(60).max(7 * 86400).default(3600),
       grantExpiresAt: z.string().datetime({ offset: true }).optional(),
     }), req.body);

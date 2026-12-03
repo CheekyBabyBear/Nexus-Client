@@ -15,7 +15,13 @@ type Permissions struct {
 	View       bool `json:"view"`
 	Input      bool `json:"input"`
 	Controller bool `json:"controller"`
+	// Files is false when the owner limited this player to viewing and running files. Missing
+	// (older servers) means allowed.
+	Files *bool `json:"files,omitempty"`
 }
+
+// CanChangeFiles reports whether this player may create, edit or delete files.
+func (p Permissions) CanChangeFiles() bool { return p.Files == nil || *p.Files }
 
 type Lease struct {
 	LeaseID     string      `json:"leaseId"`
@@ -61,7 +67,8 @@ type Manager struct {
 	streamer Streamer
 	gateway  Gateway
 	report   Reporter
-	onChange func(*Lease)
+	onChange []func(*Lease)
+	beforeAllow []func(Lease) error
 }
 
 func NewManager(s Streamer, g Gateway, r Reporter) *Manager {
@@ -69,7 +76,12 @@ func NewManager(s Streamer, g Gateway, r Reporter) *Manager {
 }
 
 // OnChange registers a callback invoked (outside the lock) when the active lease changes.
-func (m *Manager) OnChange(fn func(*Lease)) { m.onChange = fn }
+// BeforeAllow adds a step that must succeed before the player's browser is let in (for example
+// locking files). If one fails, the session does not start.
+func (m *Manager) BeforeAllow(fn func(Lease) error) { m.beforeAllow = append(m.beforeAllow, fn) }
+
+// OnChange adds a listener that runs when a session starts or ends.
+func (m *Manager) OnChange(fn func(*Lease)) { m.onChange = append(m.onChange, fn) }
 
 func (m *Manager) Current() *Lease {
 	m.mu.Lock()
@@ -118,6 +130,16 @@ func (m *Manager) Start(l Lease) {
 		log.Printf("session: could not start lease %s: %v", l.LeaseID, err)
 		m.report(map[string]any{"type": "session.started", "leaseId": l.LeaseID, "ok": false, "error": err.Error()})
 		return
+	}
+	for _, fn := range m.beforeAllow {
+		if err := fn(l); err != nil {
+			m.teardownLocked("could not apply permissions")
+			m.mu.Unlock()
+			m.changed() // listeners undo whatever was half applied
+			log.Printf("session: could not apply permissions for lease %s: %v", l.LeaseID, err)
+			m.report(map[string]any{"type": "session.started", "leaseId": l.LeaseID, "ok": false, "error": "could not apply this player's file permissions"})
+			return
+		}
 	}
 	cp := l
 	m.current = &cp
@@ -171,7 +193,12 @@ func (m *Manager) Sync(l *Lease) {
 		return
 	}
 	if m.current != nil && m.current.LeaseID == l.LeaseID {
+		// Same turn, but the owner may have changed the file permission while we were offline.
+		differs := m.current.Permissions.CanChangeFiles() != l.Permissions.CanChangeFiles()
 		m.mu.Unlock()
+		if differs {
+			m.SetFiles(l.LeaseID, l.Permissions.CanChangeFiles())
+		}
 		return
 	}
 	m.mu.Unlock()
@@ -179,9 +206,23 @@ func (m *Manager) Sync(l *Lease) {
 }
 
 func (m *Manager) changed() {
-	if m.onChange != nil {
-		m.onChange(m.Current())
+	cur := m.Current()
+	for _, fn := range m.onChange {
+		fn(cur)
 	}
+}
+
+// SetFiles updates the file permission of the running lease (the owner changed it mid-turn) and
+// tells the listeners. It does nothing for another lease.
+func (m *Manager) SetFiles(leaseID string, allowed bool) {
+	m.mu.Lock()
+	if m.current == nil || m.current.LeaseID != leaseID {
+		m.mu.Unlock()
+		return
+	}
+	m.current.Permissions.Files = &allowed
+	m.mu.Unlock()
+	m.changed()
 }
 
 // HandleCommand decodes and executes a server command. Unknown commands are ignored.
