@@ -49,5 +49,5 @@ if ($log -match 'SMTP ready') {
   Write-Host "Gmail refused the login: $log" -ForegroundColor Red
   Write-Host 'Check the address and create a new app password, then run this again.'
 } else {
-  Write-Host 'Server restarted. If reset emails still do not arrive, check: docker compose -f deploy\docker-compose.pc.yml logs server' -ForegroundColor Yellow
+  Write-Host 'Server restarted. If reset emails still do not arrive, check: docker compose -f deploy\docker-compose.pc.yml --env-file deploy\.env.pc logs server' -ForegroundColor Yellow
 }
