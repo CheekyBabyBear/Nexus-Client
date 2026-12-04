@@ -51,7 +51,18 @@ and end concurrently against real PostgreSQL.
   The lock is recorded in `filelock.json` next to the agent config and removed at the end of the turn,
   or at the next agent start after a crash. Limits: other drives are not locked (Steam libraries need
   write access), and a player who can run an elevated program on an administrator account could
-  remove the rule. For a hard guarantee, run the host session under a standard Windows account.
+  remove the rule. For a hard guarantee, set up the NEXUS Guest account (below).
+- **NEXUS Guest account** (`install-guest-account.ps1`, optional): a standard Windows account that
+  view-and-run-only players use instead of the owner's. At the start of their turn the agent starts
+  the fixed SYSTEM task `\NEXUS\Switch to guest`, which connects the guest's signed-in session to
+  the screen (`WTSConnectSession`), so the stream shows the guest desktop; `\NEXUS\Switch to owner`
+  puts the owner back when the turn ends, or at the next agent start after a crash. The guest can't
+  open the owner's profile, isn't an administrator, and the folder lock on its own folders carries an
+  OWNER RIGHTS rule so it can't remove it. The account's password is chosen by the owner and never
+  stored by NEXUS. If the guest isn't signed in (for example after a restart), the switch fails and
+  the session doesn't start. Limits: Steam and the Whole PC launcher run in the owner's session, so
+  the guest sees a plain desktop with apps installed for all users; other drives may still be
+  writable by any signed-in user.
 - Games can be launched only from the library the agent discovered on that PC, only by the
   current player, and only in Steam mode. Launches go through `steam.exe steam://rungameid/<id>`
   with no shell. At session end only processes under `steamapps/common/<game>` are closed.

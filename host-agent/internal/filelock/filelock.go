@@ -158,3 +158,20 @@ func existing(dirs []string) []string {
 	}
 	return out
 }
+
+// ProfileDirs lists the personal folders under a profile (home) and under %PUBLIC%, and the
+// game-save folder that stays writable.
+func ProfileDirs(home string) (locked, exempt []string) {
+	for _, base := range []string{home, os.Getenv("PUBLIC")} {
+		if base == "" {
+			continue
+		}
+		for _, d := range []string{"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"} {
+			locked = append(locked, filepath.Join(base, d))
+		}
+	}
+	if home != "" {
+		exempt = append(exempt, filepath.Join(home, "Documents", "My Games"))
+	}
+	return locked, exempt
+}
