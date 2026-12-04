@@ -77,6 +77,22 @@ describe('host access', () => {
     expect((await friends[0].req('POST', `/api/hosts/${host.id}/queue`, { mode: 'steam' })).body.error).toBe('no_input_permission');
   });
 
+  it('a view-and-run-only grant reaches the agent, and changing it mid-turn updates the running session', async () => {
+    const { owner, host, friends: [A] } = await setup(1);
+    await owner.req('POST', `/api/hosts/${host.id}/access`, { userId: A.id, canChangeFiles: false });
+    const g = (await owner.req('GET', `/api/hosts/${host.id}/access`)).body.grants[0];
+    expect(g.canChangeFiles).toBe(false);
+    await A.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'desktop' });
+    const lease = await startPlaying(A, host.id);
+    expect(cmds(host.id, 'session.start')[0].cmd.permissions).toMatchObject({ input: true, files: false });
+    // The owner lifts the restriction while A is playing: the lease and the agent both hear about it.
+    expect((await owner.req('POST', `/api/hosts/${host.id}/access`, { userId: A.id, canChangeFiles: true })).status).toBe(200);
+    expect(cmds(host.id, 'session.permissions').at(-1)?.cmd).toMatchObject({ leaseId: lease, files: true });
+    expect((await state(A, host.id)).me.lease.permissions.files).toBe(true);
+    // A player can't change their own permissions.
+    expect((await A.req('POST', `/api/hosts/${host.id}/access`, { userId: A.id, canChangeFiles: true })).status).toBe(403);
+  });
+
   it('expired grants stop working', async () => {
     const { owner, host, friends } = await setup(1);
     await owner.req('POST', `/api/hosts/${host.id}/access`, { userId: friends[0].id, expiresAt: new Date(Date.now() - 1000).toISOString() });

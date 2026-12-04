@@ -56,11 +56,11 @@ export function queueService(ctx: Ctx) {
 
   /** Access check: owner, or a live, unexpired grant with input permission. Friendship is irrelevant. */
   async function access(c: pg.PoolClient | pg.Pool, host: any, userId: string) {
-    if (host.owner_id === userId) return { owner: true, canView: true, canInput: true, canController: true };
+    if (host.owner_id === userId) return { owner: true, canView: true, canInput: true, canController: true, canChangeFiles: true };
     const g = await one<any>(c, `SELECT * FROM host_access_grants WHERE host_id=$1 AND user_id=$2 AND revoked_at IS NULL
       AND (expires_at IS NULL OR expires_at > now())`, [host.id, userId]);
     if (!g) return null;
-    return { owner: false, canView: g.can_view, canInput: g.can_input, canController: g.can_controller };
+    return { owner: false, canView: g.can_view, canInput: g.can_input, canController: g.can_controller, canChangeFiles: g.can_change_files !== false };
   }
 
   function changed(hostId: string, after: After[], users: string[] = []) {
@@ -117,7 +117,7 @@ export function queueService(ctx: Ctx) {
     }
     const lease = await one<any>(c, `INSERT INTO host_leases(host_id, user_id, queue_entry_id, mode, state, permissions, offer_expires_at)
       VALUES ($1,$2,$3,$4,'offered',$5, now() + make_interval(secs => $6)) RETURNING *`,
-      [host.id, next.user_id, next.id, next.mode, { view: acc.canView, input: acc.canInput, controller: acc.canController }, offerTimeout(host)]);
+      [host.id, next.user_id, next.id, next.mode, { view: acc.canView, input: acc.canInput, controller: acc.canController, files: acc.canChangeFiles }, offerTimeout(host)]);
     await c.query(`UPDATE queue_entries SET status='offered' WHERE id=$1`, [next.id]);
     changed(host.id, after, [next.user_id]);
     after.push(async () => {

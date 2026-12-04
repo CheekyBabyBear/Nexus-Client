@@ -110,3 +110,43 @@ func TestSuspendOnlyAffectsCurrentLease(t *testing.T) {
 	}
 	_ = time.Now()
 }
+
+func TestBeforeAllowFailureKeepsThePlayerOut(t *testing.T) {
+	s, g, r := &SimulatedStreamer{}, &NopGateway{}, &recorder{}
+	m := NewManager(s, g, r.report)
+	no := false
+	var seen []bool
+	m.BeforeAllow(func(l Lease) error {
+		if !l.Permissions.CanChangeFiles() {
+			return errFake
+		}
+		return nil
+	})
+	m.OnChange(func(l *Lease) { seen = append(seen, l != nil) })
+	m.Start(Lease{LeaseID: "x", Mode: "desktop", Permissions: Permissions{Input: true, Files: &no}})
+	if e := r.find("session.started", "x"); e == nil || e["ok"] != false {
+		t.Fatalf("expected ok=false, got %v", e)
+	}
+	if m.Current() != nil || g.Allowed != "" {
+		t.Fatal("the gateway must not let the player in")
+	}
+	m.Start(Lease{LeaseID: "y", Mode: "desktop", Permissions: Permissions{Input: true}})
+	if m.Current() == nil || g.Allowed != "y" {
+		t.Fatal("a normal player starts")
+	}
+	m.SetFiles("y", false)
+	if c := m.Current(); c.Permissions.CanChangeFiles() || len(seen) < 3 {
+		t.Fatalf("SetFiles: %+v %v", c.Permissions, seen)
+	}
+	yes := true
+	m.Sync(&Lease{LeaseID: "y", Mode: "desktop", Permissions: Permissions{Input: true, Files: &yes}})
+	if c := m.Current(); !c.Permissions.CanChangeFiles() {
+		t.Fatal("sync must pick up a permission change made while offline")
+	}
+}
+
+var errFake = &fakeErr{}
+
+type fakeErr struct{}
+
+func (*fakeErr) Error() string { return "fake" }
