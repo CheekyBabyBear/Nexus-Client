@@ -50,9 +50,12 @@ Afterwards:
 ## Good to know
 
 - Keep the PC on and signed in. Docker Desktop and Tailscale start at sign-in, and the server containers restart on their own.
-- There is no email verification. Without SMTP, password reset emails are not sent. To turn email
-  on later, put a free SMTP account (for example Brevo) in `SMTP_URL` in `deploy\.env.pc`, then run
-  `docker compose -f deploy\docker-compose.pc.yml --env-file deploy\.env.pc up -d`.
+- There is no email verification. Password reset emails need an email account to send from. The free
+  way is a Gmail account made for NEXUS (everyone who resets a password sees it as the sender): turn on
+  2-Step Verification, create an app password at https://myaccount.google.com/apppasswords, then run
+  `powershell -ExecutionPolicy Bypass -File .\set-email.ps1` in your NEXUS folder. It saves the settings in
+  `deploy\.env.pc`, restarts the server and tells you whether Gmail accepted the login. Until then, reset
+  links only appear in the server log (`docker compose -f deploy\docker-compose.pc.yml logs server`).
 - Game video is WebRTC straight from your PC. On some networks (strict school or office Wi-Fi) it may need UDP
   port forwarding or a TURN server configured in the streamer. Voice is unaffected, because it uses LiveKit Cloud's TURN.
 - Backups: `docker compose -f deploy\docker-compose.pc.yml --env-file deploy\.env.pc exec -T postgres pg_dump -U nexus nexus > backup.sql`
