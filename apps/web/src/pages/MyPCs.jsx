@@ -139,7 +139,7 @@ function GrantModal({ hostId, existing, edit, onClose }) {
       <div className="person-row"><Avatar user={user} /><div className="grow"><strong>{user.displayName}</strong></div>{!edit && <button className="text-btn" onClick={() => setUser(null)}>Change</button>}</div>
       <Toggle label="Keyboard and mouse" hint="Off means view-only, which can't take a turn (spectators are disabled)" checked={perm.canInput} onChange={v => setPerm(p => ({ ...p, canInput: v }))} />
       <Toggle label="Controllers" checked={perm.canController} onChange={v => setPerm(p => ({ ...p, canController: v }))} />
-      <Toggle label="Create, edit and delete files" hint="Off means they can open and run files but can't change them. Your Desktop, Documents, Downloads, Pictures, Music and Videos are locked during their turn. Game saves in Documents\My Games still work." checked={perm.canChangeFiles} onChange={v => setPerm(p => ({ ...p, canChangeFiles: v }))} />
+      <Toggle label="Create, edit and delete files" hint="Off means they can open and run files but can't change them. Your Desktop, Documents, Downloads, Pictures, Music and Videos are locked during their turn. Game saves in Documents\My Games still work. If you set up the NEXUS Guest account, they play on that instead of your account." checked={perm.canChangeFiles} onChange={v => setPerm(p => ({ ...p, canChangeFiles: v }))} />
       <Field label="Access ends (optional)"><input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)} min={new Date(Date.now() + 60000).toISOString().slice(0, 16)} /></Field>
       <div className="modal-actions"><Button kind="secondary" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={save}>{edit ? 'Save' : 'Give access'}</Button></div>
     </>}

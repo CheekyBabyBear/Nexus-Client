@@ -141,11 +141,15 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 	if simulate {
 		dirs = func() ([]string, []string) { return filepath.SplitList(os.Getenv("NEXUS_LOCK_DIRS")), nil }
 	}
-	fm := newFileLockModule(a, cfg.Path(), dirs)
+	// With the guest account set up, they also play on NEXUS Guest instead of the owner's account.
+	gm := newGuestModule(cfg.Path())
+	fm := newFileLockModule(a, cfg.Path(), gm.dirs(dirs))
 	h.modules = append([]func(control.Command) bool{fm.handle}, h.modules...)
+	a.mgr.BeforeAllow(gm.beforeAllow)
 	a.mgr.BeforeAllow(fm.beforeAllow)
 	a.mgr.OnChange(fm.onLease)
-	a.extras = append(a.extras, fm.close)
+	a.mgr.OnChange(gm.onLease)
+	a.extras = append(a.extras, fm.close, gm.close)
 
 	// While the player is connected through the gateway, the PC itself vouches for the lease, so a
 	// closed NEXUS tab does not end a live stream.

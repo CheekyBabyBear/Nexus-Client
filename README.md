@@ -80,6 +80,10 @@ pairings. Press Enter at the pairing-code prompt to update only the server.
 - **NEXUS Launcher app:** the same shortcut window as a normal app you open yourself from the desktop or
   Start Menu. Pick apps and a theme inside it with **Edit shortcuts**. `setup.ps1` installs it, or run
   `install-launcher.ps1`.
+- **View and run files only:** turn off "Create, edit and delete files" when you give someone access, and
+  your personal folders are locked during their turn. For a stronger version, run
+  `install-guest-account.ps1` once: those players then play on a separate standard Windows account
+  (NEXUS Guest) instead of yours. See docs/SECURITY.md.
 - **Works on school Wi-Fi:** everything runs over HTTPS on port 443, and the stream can use WebSockets
   when the network blocks the faster WebRTC video.
 - **Host:** a small Go agent with key-based pairing. It works with Sunshine or Apollo and
