@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 
 	"github.com/CheekyBabyBear/idk/host-agent/internal/config"
@@ -21,7 +22,14 @@ func gamesCmd(cfgPath string, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		args = []string{"list"}
 	}
-	cfg := config.LoadOrDefault(cfgPath)
+	cfg, err := config.Load(cfgPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		cfg = config.LoadOrDefault(cfgPath) // not set up yet: start a new config
+	} else if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("can't open %s: run this in a terminal opened as administrator", cfgPath)
+	} else if err != nil {
+		return err // never overwrite a config we couldn't read
+	}
 	switch args[0] {
 	case "list":
 		if len(cfg.Games) == 0 {

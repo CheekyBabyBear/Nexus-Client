@@ -21,7 +21,14 @@ so a game runs on the gaming PC and Figure OS only shows the stream.
 ## Games by ID
 
 Any program on the PC can be given a short ID, so Figure OS can start it even when it isn't in Steam's
-library. On the gaming PC, in a terminal:
+library. First update the agent on the gaming PC from your NEXUS folder (it also puts `nexus-host-agent`
+on PATH):
+
+```
+powershell -ExecutionPolicy Bypass -File C:\nexus-client\idk-master\update-agent.ps1
+```
+
+Then, in a new terminal opened as administrator:
 
 ```
 nexus-host-agent games add undertale "E:\SteamGames\steamapps\common\Undertale\UNDERTALE.exe" Undertale

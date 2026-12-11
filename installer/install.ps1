@@ -230,6 +230,12 @@ Quiet { & schtasks.exe /End /TN 'NEXUS Host Agent' }
 Get-Process -Name 'nexus-host-agent' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath $AgentExe -Destination $agent -Force
 Ok "Agent $(& $agent version) at $agent"
+# Put the agent on PATH, so "nexus-host-agent games add ..." works in any new terminal.
+$machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+if (-not (($machinePath -split ';') -contains $installDir)) {
+  [Environment]::SetEnvironmentVariable('Path', ($machinePath.TrimEnd(';') + ';' + $installDir), 'Machine')
+  Ok "Added $installDir to PATH (open a new terminal to use nexus-host-agent)."
+}
 
 # ---- 4. Sunshine credentials -----------------------------------------------------------------------
 Step 'Sunshine web UI credentials'

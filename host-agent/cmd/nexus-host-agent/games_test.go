@@ -31,6 +31,16 @@ func TestGamesCommand(t *testing.T) {
 		t.Fatalf("out: %s", out.String())
 	}
 
+	// A config that can't be parsed is never overwritten.
+	bad := filepath.Join(dir, "bad.json")
+	os.WriteFile(bad, []byte("{not json"), 0o600)
+	if err := gamesCmd(bad, []string{"add", "x", exe}, &out); err == nil {
+		t.Fatal("overwrote an unreadable config")
+	}
+	if b, _ := os.ReadFile(bad); string(b) != "{not json" {
+		t.Fatal("config changed")
+	}
+
 	// A save by the running agent (for example a new ticket key) keeps the list on disk.
 	running := config.LoadOrDefault(cfgPath)
 	if err := gamesCmd(cfgPath, []string{"add", "second", exe}, &out); err != nil {

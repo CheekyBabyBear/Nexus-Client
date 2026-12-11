@@ -20,6 +20,11 @@ nexus-host-agent games list|remove ID
 - Revoking the device in NEXUS (or pairing a new PC to the host) disconnects the agent and it exits.
 - `--simulate-streaming` runs the protocol without Sunshine. It is used by `e2e/agent.e2e.mjs`.
 
+Update an installed agent from a newer copy of NEXUS: run `update-agent.ps1` in the NEXUS folder. It
+rebuilds the agent, replaces `C:\Program Files\NEXUS\nexus-host-agent.exe`, adds that folder to PATH and
+restarts the agent. `games` commands need a terminal opened as administrator, because the config folder
+is limited to administrators.
+
 Build: `go build ./cmd/nexus-host-agent` (Windows: `GOOS=windows GOARCH=amd64 go build ...`).
 
 ## Steam Gaming Mode and Whole PC Mode
