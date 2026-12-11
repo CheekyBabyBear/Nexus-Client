@@ -36,6 +36,9 @@ export const config = {
   accessTokenTtlSec: num('ACCESS_TOKEN_TTL_SEC', 600),
   refreshTokenTtlDays: num('REFRESH_TOKEN_TTL_DAYS', 30),
   cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : isProd,
+  // Sites allowed to show NEXUS inside a frame (Figure OS). Comma separated origins; empty turns it off.
+  // When set, the sign-in cookie is sent inside that frame (SameSite=None, Partitioned).
+  embedOrigins: (process.env.FIGURE_OS_ORIGINS ?? '').split(/[\s,]+/).map(s => s.trim().replace(/\/+$/, '')).filter(Boolean),
   smtpUrl: process.env.SMTP_URL || '',
   mailFrom: str('MAIL_FROM', 'NEXUS <no-reply@localhost>'),
   uploadDir: str('UPLOAD_DIR', './uploads-data'),

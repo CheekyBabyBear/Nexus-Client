@@ -11,7 +11,7 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.cloudflare.steamstatic.com https://shared.cloudflare.steamstatic.com https://steamcdn-a.akamaihd.net; media-src 'self' blob:; connect-src 'self' wss://{$NEXUS_DOMAIN} wss://{$LIVEKIT_DOMAIN} https://{$LIVEKIT_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.cloudflare.steamstatic.com https://shared.cloudflare.steamstatic.com https://steamcdn-a.akamaihd.net; media-src 'self' blob:; connect-src 'self' wss://{$NEXUS_DOMAIN} wss://{$LIVEKIT_DOMAIN} https://{$LIVEKIT_DOMAIN}; frame-ancestors 'self' {$FIGURE_OS_ORIGINS}; base-uri 'self'; form-action 'self'"
 		-Server
 	}
 

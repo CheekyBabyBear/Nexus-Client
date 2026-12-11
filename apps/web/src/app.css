@@ -244,3 +244,5 @@ a.primary-btn,a.secondary-btn{text-decoration:none}
 .launcher-app strong,.launcher-app small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .launcher-app strong{font-size:11px}
 .launcher-app small{font-size:9px;color:var(--muted);margin-top:3px}
+
+.figure-launch{display:flex;align-items:center;gap:12px;margin:18px clamp(22px,4vw,58px) 0;padding:12px 14px;border:1px solid rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.09);border-radius:11px;color:var(--accent)}.figure-launch .grow{flex:1;color:var(--text)}.figure-launch strong,.figure-launch span{display:block}.figure-launch strong{font-size:11px}.figure-launch span{font-size:9px;color:var(--muted);margin-top:3px}

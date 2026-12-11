@@ -88,6 +88,8 @@ pairings. Press Enter at the pairing-code prompt to update only the server.
   when the network blocks the faster WebRTC video.
 - **Host:** a small Go agent with key-based pairing. It works with Sunshine or Apollo and
   moonlight-web-stream, and it has a Windows installer.
+- **Figure OS:** Figure OS can show NEXUS in its own window and open a Steam game or the Windows desktop
+  from a shortcut. See [docs/FIGURE-OS.md](docs/FIGURE-OS.md).
 - **Themes:** NEXUS (violet), GeForce (green) and Steam (ice blue), saved to your account.
 
 ## Repository
