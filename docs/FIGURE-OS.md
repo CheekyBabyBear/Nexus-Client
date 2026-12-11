@@ -13,9 +13,28 @@ so a game runs on the gaming PC and Figure OS only shows the stream.
 - **Launch requests:** Figure OS opens `https://<your NEXUS address>/#/?launch=...&name=...`:
   - `launch=steam:<Steam app id>` starts that game when your session is active, in Steam mode. Only a game that is
     in the PC's library starts, the same as pressing it in the Library.
+  - `launch=game:<id>` starts a game you listed on the PC by ID (see below), in Steam mode.
   - `launch=desktop` asks for Whole PC mode (the Windows desktop).
   The request waits through signing in and the queue. A banner shows it, and it can be cancelled.
 - The stream still opens in its own browser tab, as before.
+
+## Games by ID
+
+Any program on the PC can be given a short ID, so Figure OS can start it even when it isn't in Steam's
+library. On the gaming PC, in a terminal:
+
+```
+nexus-host-agent games add undertale "E:\SteamGames\steamapps\common\Undertale\UNDERTALE.exe" Undertale
+nexus-host-agent games add fnaf-sotm "E:\Steam_old\steamapps\common\FNAF_SOTM\FNAF_SOTM.exe" FNAF Secret of the Mimic
+nexus-host-agent games list
+nexus-host-agent games remove undertale
+```
+
+IDs use lowercase letters, digits and dashes (up to 32). The list is kept in the agent's config on the PC
+and the path never leaves it: the server and the browser only see the ID. The game shows in the Library
+after the next scan (Refresh in the Library, or restart the agent). Figure OS then opens it with
+`#/?launch=game:undertale&name=Undertale`. At the end of the session, processes in the game's own folder
+are closed, the same as for Steam games.
 
 ## Turning it on or off
 

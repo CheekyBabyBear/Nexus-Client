@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/CheekyBabyBear/idk/host-agent/internal/apps"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/config"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/control"
 	"github.com/CheekyBabyBear/idk/host-agent/internal/session"
@@ -32,7 +33,28 @@ func newSteam(cfg *config.Config, simulate bool) *steam.Launcher {
 		sys = steam.NewSystem(root)
 	}
 	cfg.Steam.Path = root
-	return steam.NewLauncher(root, sys)
+	l := steam.NewLauncher(root, sys)
+	open := apps.Open
+	if simulate {
+		open = func(p string) error { log.Printf("sim: open %s", p); return nil }
+	}
+	path := cfg.Path()
+	l.SetCustom(func() []steam.Game { return customGames(path) }, open)
+	return l
+}
+
+// customGames re-reads the games listed in the config, so "nexus-host-agent games add" takes effect
+// at the next library scan without restarting the agent.
+func customGames(path string) []steam.Game {
+	c, err := config.Load(path)
+	if err != nil {
+		return nil
+	}
+	specs := make([]steam.CustomSpec, 0, len(c.Games))
+	for _, g := range c.Games {
+		specs = append(specs, steam.CustomSpec{ID: g.ID, Name: g.Name, Path: g.Path})
+	}
+	return steam.CustomGames(specs)
 }
 
 // simWithLauncher is the simulated streamer plus the (simulated) Steam launcher.

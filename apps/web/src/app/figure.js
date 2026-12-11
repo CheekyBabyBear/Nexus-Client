@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { parseLaunch } from './launch.js';
 
 // Figure OS opens NEXUS inside its own window with a launch request in the address, for example
 //   #/?launch=steam:1174180&name=Red%20Dead%20Redemption%202   (a game from the PC's Steam library)
+//   #/?launch=game:undertale&name=Undertale                    (a game the PC's owner listed by ID with
+//                                                               "nexus-host-agent games add"; its path stays on the PC)
 //   #/?launch=desktop&name=Windows                             (the whole Windows desktop)
 // The request is kept for this tab until it has been carried out, so it survives signing in and
 // waiting in the queue. It never runs anything the normal Library buttons couldn't.
@@ -11,14 +14,7 @@ const MAX_AGE_MS = 3 * 60 * 60 * 1000;
 const listeners = new Set();
 const emit = () => listeners.forEach(fn => fn());
 
-export function parseLaunch(query) {
-  const raw = String(query?.launch ?? '').trim().toLowerCase();
-  const name = String(query?.name ?? '').trim().slice(0, 80);
-  if (raw === 'desktop' || raw === 'pc' || raw === 'windows') return { kind: 'desktop', name: name || 'Windows desktop' };
-  const m = /^steam:([0-9]{1,20})$/.exec(raw);
-  if (m) return { kind: 'steam', appId: m[1], name: name || `Steam app ${m[1]}` };
-  return null;
-}
+export { customGameId, parseLaunch } from './launch.js';
 
 export function captureLaunch(query) {
   const l = parseLaunch(query);

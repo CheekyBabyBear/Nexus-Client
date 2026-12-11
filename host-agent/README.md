@@ -11,6 +11,8 @@ nexus-host-agent configure --show       # Sunshine, streamer and gateway setting
 nexus-host-agent autostart install      # start at Windows sign-in (scheduled task)
 nexus-host-agent run
 nexus-host-agent detect                 # show detected GPU encoders, Sunshine, Steam, displays
+nexus-host-agent games add ID PATH [NAME]   # a program NEXUS can start by ID (launch=game:ID)
+nexus-host-agent games list|remove ID
 ```
 
 - Config: `%ProgramData%\NEXUS\agent.json` (written with owner-only permissions). Holds the

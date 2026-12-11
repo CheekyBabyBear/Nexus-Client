@@ -142,7 +142,12 @@ function useFigureLaunch(h, switchMode) {
       try {
         const lib = await get(`/api/hosts/${h.host.id}/games`);
         const game = (lib?.games ?? []).find(g => String(g.appId) === String(launch.appId));
-        if (!game) { n.toast(`${launch.name} isn't installed on ${h.host.name}.`, 'error'); return; }
+        if (!game) {
+          n.toast(launch.kind === 'custom'
+            ? `${launch.name} isn't set up on ${h.host.name}. On that PC, run: nexus-host-agent games add ${launch.id} "path\\to\\game.exe"`
+            : `${launch.name} isn't installed on ${h.host.name}.`, 'error');
+          return;
+        }
         await post(`/api/hosts/${h.host.id}/games/${game.appId}/launch`, { leaseId: lease.id });
         n.toast(`Launching ${game.name}… open the stream to play.`, 'good');
       } catch (e) { n.toast(e.message, 'error'); }

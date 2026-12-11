@@ -66,6 +66,11 @@ and end concurrently against real PostgreSQL.
 - Games can be launched only from the library the agent discovered on that PC, only by the
   current player, and only in Steam mode. Launches go through `steam.exe steam://rungameid/<id>`
   with no shell. At session end only processes under `steamapps/common/<game>` are closed.
+- Games listed by ID (`nexus-host-agent games add`) are set up on the PC by its owner. The path stays
+  in the agent's config; the server and browsers only see a number derived from the ID. The agent
+  accepts only an existing, absolute `.exe` path, starts it with ShellExecute (no shell, no
+  arguments), and at session end closes only processes inside that program's own folder (never a
+  drive root or a shared folder such as `common`).
 
 ## Secrets
 
