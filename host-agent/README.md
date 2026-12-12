@@ -11,12 +11,19 @@ nexus-host-agent configure --show       # Sunshine, streamer and gateway setting
 nexus-host-agent autostart install      # start at Windows sign-in (scheduled task)
 nexus-host-agent run
 nexus-host-agent detect                 # show detected GPU encoders, Sunshine, Steam, displays
+nexus-host-agent games add ID PATH [NAME]   # a program NEXUS can start by ID (launch=game:ID)
+nexus-host-agent games list|remove ID
 ```
 
 - Config: `%ProgramData%\NEXUS\agent.json` (written with owner-only permissions). Holds the
   agent's Ed25519 private key; the server stores only the public key.
 - Revoking the device in NEXUS (or pairing a new PC to the host) disconnects the agent and it exits.
 - `--simulate-streaming` runs the protocol without Sunshine. It is used by `e2e/agent.e2e.mjs`.
+
+Update an installed agent from a newer copy of NEXUS: run `update-agent.ps1` in the NEXUS folder. It
+rebuilds the agent, replaces `C:\Program Files\NEXUS\nexus-host-agent.exe`, adds that folder to PATH and
+restarts the agent. `games` commands need a terminal opened as administrator, because the config folder
+is limited to administrators.
 
 Build: `go build ./cmd/nexus-host-agent` (Windows: `GOOS=windows GOARCH=amd64 go build ...`).
 

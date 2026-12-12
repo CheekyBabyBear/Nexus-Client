@@ -15,10 +15,15 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
   const { requireAuth } = makeGuards(ctx);
   const authLimit = { config: { rateLimit: { max: ctx.config.rateLimit.authPerMinute, timeWindow: '1 minute' } } };
 
+  // Figure OS shows NEXUS in a frame on another site. There the cookie has to be SameSite=None, and it is
+  // Partitioned so it only works inside that frame's top-level site, never for other sites.
+  const embedded = ctx.config.embedOrigins.length > 0 && ctx.config.cookieSecure;
   const cookieOpts = () => ({
-    httpOnly: true, secure: ctx.config.cookieSecure, sameSite: 'strict' as const, path: '/api/auth',
+    httpOnly: true, secure: ctx.config.cookieSecure, sameSite: embedded ? 'none' as const : 'strict' as const, path: '/api/auth',
     maxAge: ctx.config.refreshTokenTtlDays * 86400,
+    ...(embedded ? { partitioned: true } : {}),
   });
+  const clearOpts = () => ({ path: '/api/auth', ...(embedded ? { secure: true, sameSite: 'none' as const, partitioned: true } : {}) });
 
   async function startSession(req: FastifyRequest, reply: FastifyReply, userId: string) {
     const { token, hash } = newRefreshToken();
@@ -121,7 +126,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if ('revoked' in result) {
       ctx.hub.closeSession(result.revoked!);
       await ctx.services.notify?.(result.userId, { kind: 'security', title: 'A session was signed out for your safety', body: 'An old sign-in token was reused.' });
-      reply.clearCookie(COOKIE, { path: '/api/auth' });
+      reply.clearCookie(COOKIE, clearOpts());
       throw unauthorized('session_revoked');
     }
     reply.setCookie(COOKIE, result.token, cookieOpts());
@@ -135,7 +140,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
         WHERE refresh_hash=$1 AND revoked_at IS NULL RETURNING id, user_id`, [sha256(token)]);
       if (s) { ctx.hub.closeSession(s.id); await audit(ctx.db, s.user_id, 'auth.logout', req.ip); }
     }
-    reply.clearCookie(COOKIE, { path: '/api/auth' });
+    reply.clearCookie(COOKIE, clearOpts());
     return { ok: true };
   });
 
@@ -223,7 +228,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     });
     if (u.avatar_key) await ctx.services.deleteUpload?.(u.avatar_key);
     ctx.hub.closeUser(userId);
-    reply.clearCookie(COOKIE, { path: '/api/auth' });
+    reply.clearCookie(COOKIE, clearOpts());
     return { ok: true };
   });
 

@@ -283,6 +283,8 @@ describe('steam mode', () => {
     agent.send({ type: 'steam.library', games: [
       { appId: '620', kind: 'steam', name: 'Portal 2', sizeBytes: 123, lastUpdated: 1700000000 },
       { appId: '12884901890066571264', kind: 'shortcut', name: 'Minecraft Launcher' },
+      { appId: '14092234924580929536', kind: 'custom', name: 'Undertale' },
+      { appId: '2', kind: 'unknown', name: 'not a kind' },
       { appId: 'rm -rf', kind: 'steam', name: 'evil' },
       { appId: '1', kind: 'steam', name: 'x'.repeat(500) },
     ] });
@@ -298,7 +300,8 @@ describe('steam mode', () => {
     const { host, A, agent } = await setupPlaying();
     const g = await A.req('GET', `/api/hosts/${host.id}/games`);
     expect(g.status).toBe(200);
-    expect(g.body.games.map((x: any) => x.name)).toEqual(['Minecraft Launcher', 'Portal 2']);
+    expect(g.body.games.map((x: any) => x.name)).toEqual(['Minecraft Launcher', 'Portal 2', 'Undertale']);
+    expect(g.body.games[2]).toMatchObject({ kind: 'custom', appId: '14092234924580929536', artwork: null });
     expect(g.body.games[1].artwork.portrait).toContain('/steam/apps/620/');
     expect(g.body.games[0].artwork).toBeNull();
     expect(g.body.games[0].appId).toBe('12884901890066571264'); // 64-bit ids survive as strings

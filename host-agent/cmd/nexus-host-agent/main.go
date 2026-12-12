@@ -30,6 +30,7 @@ Usage:
   nexus-host-agent configure [--sunshine-user U --sunshine-password-stdin] [--public-url https://...] [--show]
   nexus-host-agent run [--simulate-streaming]
   nexus-host-agent detect
+  nexus-host-agent games list|add ID PATH [NAME]|remove ID
   nexus-host-agent autostart install|remove
   nexus-host-agent version
 
@@ -59,6 +60,16 @@ func main() {
 			}
 		}
 		if err := configure(cfgPath, args); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if cmd == "games" {
+		cfgPath, args := config.DefaultPath(), os.Args[2:]
+		if len(args) >= 2 && args[0] == "--config" {
+			cfgPath, args = args[1], args[2:]
+		}
+		if err := gamesCmd(cfgPath, args, os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		return

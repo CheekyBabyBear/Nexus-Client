@@ -35,6 +35,17 @@ export async function buildApp(opts: BuildOpts) {
   await app.register(helmet, { contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'same-site' } });
   await app.register(cors, { origin: config.allowedOrigins, credentials: true });
   await app.register(cookie);
+  // With Figure OS embedding on, the sign-in cookie is SameSite=None, so sign-in actions only accept
+  // requests that come from NEXUS's own page (the browser always sends Origin on cross-site POSTs).
+  if (config.embedOrigins.length > 0) {
+    const own = new Set([...config.allowedOrigins, new URL(config.publicUrl).origin]);
+    app.addHook('onRequest', async (req, reply) => {
+      if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+      if (!req.url.startsWith('/api/auth')) return;
+      const origin = req.headers.origin;
+      if (origin && !own.has(origin)) return reply.code(403).send({ error: 'forbidden', message: 'Request from another site' });
+    });
+  }
   await app.register(multipart, { limits: { fileSize: config.maxImageBytes, files: 1, fields: 5 } });
   // Per-route limits are set where routes are declared. Tests opt out via RATE_LIMIT_DISABLED (except the auth suite).
   await app.register(rateLimit, { max: config.rateLimit.globalPerMinute, timeWindow: '1 minute', allowList: () => process.env.RATE_LIMIT_DISABLED === 'true' });

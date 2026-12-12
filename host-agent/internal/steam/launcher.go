@@ -27,6 +27,9 @@ var ErrNotInLibrary = errors.New("that game is not installed on this PC")
 type Launcher struct {
 	Root string
 	Sys  System
+	// Custom returns the games listed in the agent config, and Open starts one of them.
+	Custom func() []Game
+	Open   func(path string) error
 
 	mu       sync.Mutex
 	games    map[uint64]Game
@@ -42,9 +45,18 @@ func NewLauncher(root string, sys System) *Launcher {
 	return l
 }
 
+// SetCustom adds the config's custom games to the library and rescans it.
+func (l *Launcher) SetCustom(list func() []Game, open func(path string) error) {
+	l.Custom, l.Open = list, open
+	l.Refresh()
+}
+
 // Refresh rescans the library and returns it.
 func (l *Launcher) Refresh() []Game {
 	list := Library(l.Root)
+	if l.Custom != nil {
+		list = append(list, l.Custom()...)
+	}
 	m := make(map[uint64]Game, len(list))
 	for _, g := range list {
 		m[g.AppID] = g
@@ -106,6 +118,12 @@ func (l *Launcher) Launch(appID uint64) (Game, error) {
 	}
 	l.launched = appID
 	l.mu.Unlock()
+	if g.Kind == "custom" {
+		if l.Open == nil || g.Exe == "" {
+			return Game{}, ErrNotInLibrary
+		}
+		return g, l.Open(g.Exe)
+	}
 	return g, l.Sys.OpenURI(fmt.Sprintf("steam://rungameid/%d", appID))
 }
 
@@ -131,6 +149,8 @@ func (l *Launcher) matcher(g Game) func(string) bool {
 		}
 		prefix := strings.ToLower(dir) + string(filepath.Separator)
 		return func(p string) bool { return strings.HasPrefix(strings.ToLower(filepath.Clean(p)), prefix) }
+	case "custom":
+		return customMatcher(g.InstallDir)
 	}
 	return nil
 }

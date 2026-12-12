@@ -3,6 +3,7 @@ import { ListOrdered, Monitor, Gamepad2, Clock3, Play, LogOut, Pause, PlayCircle
 import { del, get, post } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus } from '../app/store.jsx';
+import { pendingLaunch } from '../app/figure.js';
 import { Avatar, Button, Confirm, Countdown, Empty, Modal, Spinner, timeAgo } from '../components/ui.jsx';
 
 export function hostStatusText(h) {
@@ -31,7 +32,13 @@ export function HostQueue({ hostId }) {
   const n = useNexus();
   const summary = n.hosts.find(h => h.host.id === hostId);
   const [s, setS] = useState(summary ?? null);
-  const [mode, setMode] = useState(() => summary?.host.steamEnabled === false ? 'desktop' : 'steam');
+  const [mode, setMode] = useState(() => {
+    // A Figure OS shortcut picks the mode it needs, when this PC offers it.
+    const want = pendingLaunch()?.kind === 'desktop' ? 'desktop' : pendingLaunch()?.kind === 'steam' ? 'steam' : null;
+    if (want === 'desktop' && summary?.host.desktopEnabled !== false) return 'desktop';
+    if (want === 'steam' && summary?.host.steamEnabled !== false) return 'steam';
+    return summary?.host.steamEnabled === false ? 'desktop' : 'steam';
+  });
   const [busy, setBusy] = useState('');
   const [confirm, setConfirm] = useState(null);
   const [invite, setInvite] = useState(false);

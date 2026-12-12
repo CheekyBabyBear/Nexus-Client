@@ -10,9 +10,10 @@ import (
 
 type Game struct {
 	AppID      uint64 `json:"appId,string"` // Steam app id, or the 64-bit game id of a non-Steam shortcut
-	Kind       string `json:"kind"`  // "steam" | "shortcut"
+	Kind       string `json:"kind"`  // "steam" | "shortcut" | "custom"
 	Name       string `json:"name"`
 	InstallDir string `json:"-"` // absolute path, never sent to the server
+	Exe        string `json:"-"` // custom games only: the program to start, never sent to the server
 	SizeBytes  int64  `json:"sizeBytes,omitempty"`
 	LastUpdate int64  `json:"lastUpdated,omitempty"`
 }

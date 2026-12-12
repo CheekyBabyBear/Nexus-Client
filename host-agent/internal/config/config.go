@@ -54,6 +54,14 @@ type Steam struct {
 	Path string `json:"path,omitempty"` // auto-detected when empty
 }
 
+// Game is a program on this PC that NEXUS can start by its ID (for example "undertale").
+// Only the ID ever travels from a browser; the path stays in this file on the PC.
+type Game struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
 type Config struct {
 	ServerURL       string   `json:"serverUrl"`
 	HostID          string   `json:"hostId"`
@@ -65,9 +73,15 @@ type Config struct {
 	Streamer        Streamer `json:"streamer"`
 	Gateway         Gateway  `json:"gateway"`
 	Steam           Steam    `json:"steam"`
+	Games           []Game   `json:"games,omitempty"`
 
-	path string
+	path     string
+	gamesSet bool
 }
+
+// SetGames replaces the game list. Other saves keep the list that is on disk, so a running agent
+// never undoes "nexus-host-agent games add".
+func (c *Config) SetGames(g []Game) { c.Games, c.gamesSet = g, true }
 
 func DefaultPath() string {
 	if runtime.GOOS == "windows" {
@@ -122,6 +136,11 @@ func (c *Config) Save() error {
 	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		return err
+	}
+	if !c.gamesSet {
+		if disk, err := Load(c.path); err == nil {
+			c.Games = disk.Games
+		}
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
 	tmp := c.path + ".tmp"

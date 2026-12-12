@@ -97,7 +97,7 @@ export async function steamRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ---- agent messages ------------------------------------------------------------------
-  const gameSchema = z.object({ appId, kind: z.enum(['steam', 'shortcut']), name: z.string().min(1).max(200), sizeBytes: z.number().int().nonnegative().max(2 ** 50).optional(), lastUpdated: z.number().int().nonnegative().optional() });
+  const gameSchema = z.object({ appId, kind: z.enum(['steam', 'shortcut', 'custom']), name: z.string().min(1).max(200), sizeBytes: z.number().int().nonnegative().max(2 ** 50).optional(), lastUpdated: z.number().int().nonnegative().optional() });
 
   ctx.services.agentHandlers.set('steam.library', async (c: { hostId: string }, msg: any) => {
     const raw: unknown[] = Array.isArray(msg.games) ? msg.games.slice(0, MAX_GAMES) : [];

@@ -27,6 +27,8 @@ services:
       ALLOWED_ORIGINS: https://${NEXUS_DOMAIN}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       COOKIE_SECURE: "true"
+      # Figure OS can show NEXUS inside its window. Set FIGURE_OS_ORIGINS= (empty) in .env to turn it off.
+      FIGURE_OS_ORIGINS: ${FIGURE_OS_ORIGINS-https://cheekybabybear.github.io}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-NEXUS <no-reply@localhost>}
       UPLOAD_DIR: /data/uploads
@@ -47,6 +49,7 @@ services:
       LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN:?set LIVEKIT_DOMAIN}
       TURN_DOMAIN: ${TURN_DOMAIN:?set TURN_DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+      FIGURE_OS_ORIGINS: ${FIGURE_OS_ORIGINS-https://cheekybabybear.github.io}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes: [caddy_data:/data, caddy_config:/config]
 

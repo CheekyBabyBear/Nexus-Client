@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MonitorPlay, Gamepad2, Monitor, Play, ExternalLink, Search, LayoutGrid, LogOut, RefreshCw, Cpu, Info } from 'lucide-react';
 import { get, post } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus } from '../app/store.jsx';
+import { clearLaunch, usePendingLaunch } from '../app/figure.js';
 import { PRESETS, detectStreamSupport, savedPreset, savePreset, streamSettings } from '../stream/quality.js';
 import { Button, Confirm, Countdown, Empty, Spinner } from '../components/ui.jsx';
 
@@ -50,6 +51,8 @@ function Session({ h }) {
     try { await post(`/api/hosts/${h.host.id}/session/mode`, { leaseId: lease.id, mode }); await n.loadHosts(); }
     catch (e) { n.toast(e.message, 'error'); } finally { setModeBusy(false); }
   };
+
+  useFigureLaunch(h, switchMode);
 
   return <>
     <div className="stream-frame">
@@ -118,4 +121,37 @@ function Library({ h }) {
         <span className="game-play">{launching === g.appId ? <Spinner size={13} /> : <Play size={13} />}</span>
       </button>)}</div>}
   </div>;
+}
+
+// Carries out a Figure OS shortcut's request once this session is active: switches to the mode it needs,
+// then starts the Steam game (only one that is in this PC's library, like the Library buttons).
+function useFigureLaunch(h, switchMode) {
+  const n = useNexus();
+  const launch = usePendingLaunch();
+  const busy = useRef(false);
+  const lease = h.me.lease;
+  useEffect(() => {
+    if (!launch || busy.current || lease.state !== 'active') return;
+    const need = launch.kind === 'desktop' ? 'desktop' : 'steam';
+    if (need === 'desktop' && !h.host.desktopEnabled) { clearLaunch(); n.toast('This PC does not offer Whole PC mode.', 'error'); return; }
+    if (need === 'steam' && !h.host.steamEnabled) { clearLaunch(); n.toast('This PC does not offer Steam mode.', 'error'); return; }
+    if (lease.mode !== need) { busy.current = true; Promise.resolve(switchMode(need)).finally(() => { busy.current = false; }); return; }
+    if (launch.kind === 'desktop') { clearLaunch(); n.toast('Whole PC mode is ready. Open the stream to use Windows.', 'good'); return; }
+    busy.current = true;
+    (async () => {
+      try {
+        const lib = await get(`/api/hosts/${h.host.id}/games`);
+        const game = (lib?.games ?? []).find(g => String(g.appId) === String(launch.appId));
+        if (!game) {
+          n.toast(launch.kind === 'custom'
+            ? `${launch.name} isn't set up on ${h.host.name}. On that PC, run: nexus-host-agent games add ${launch.id} "path\\to\\game.exe"`
+            : `${launch.name} isn't installed on ${h.host.name}.`, 'error');
+          return;
+        }
+        await post(`/api/hosts/${h.host.id}/games/${game.appId}/launch`, { leaseId: lease.id });
+        n.toast(`Launching ${game.name}… open the stream to play.`, 'good');
+      } catch (e) { n.toast(e.message, 'error'); }
+      finally { clearLaunch(); busy.current = false; }
+    })();
+  }, [launch, lease.state, lease.mode, lease.id, h.host.id]); // eslint-disable-line react-hooks/exhaustive-deps
 }

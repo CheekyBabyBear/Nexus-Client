@@ -33,7 +33,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build -w apps/web
-      - run: node --test apps/web/src/stream/quality.test.mjs
+      - run: node --test apps/web/src/stream/quality.test.mjs apps/web/src/app/launch.test.mjs
   voice-e2e:
     # Two separate Chromium browsers talk through a real LiveKit SFU.
     runs-on: ubuntu-24.04
@@ -165,11 +165,11 @@ jobs:
       - name: Parse PowerShell scripts
         shell: pwsh
         run: |
-          foreach ($f in 'setup.ps1', 'start.ps1', 'startup.ps1', 'install-launcher.ps1', 'install-guest-account.ps1', 'set-email.ps1', 'installer/nexus-switch-session.ps1', 'installer/install.ps1', 'installer/uninstall.ps1', 'installer/setup-server-pc.ps1') {
+          foreach ($f in 'setup.ps1', 'start.ps1', 'startup.ps1', 'install-launcher.ps1', 'install-guest-account.ps1', 'set-email.ps1', 'installer/nexus-switch-session.ps1', 'installer/install.ps1', 'installer/uninstall.ps1', 'installer/setup-server-pc.ps1', 'update-agent.ps1') {
             $errs = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs) | Out-Null
             if ($errs) { $errs | Format-List; throw "$f has syntax errors" }
           }
-          powershell.exe -NoProfile -Command "foreach (`$f in 'setup.ps1','start.ps1','startup.ps1','install-launcher.ps1','install-guest-account.ps1','set-email.ps1','installer/nexus-switch-session.ps1','installer/install.ps1','installer/uninstall.ps1','installer/setup-server-pc.ps1') { `$e=`$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path `$f), [ref]`$null, [ref]`$e); if (`$e) { `$e; exit 1 } }"
+          powershell.exe -NoProfile -Command "foreach (`$f in 'setup.ps1','start.ps1','startup.ps1','install-launcher.ps1','install-guest-account.ps1','set-email.ps1','installer/nexus-switch-session.ps1','installer/install.ps1','installer/uninstall.ps1','installer/setup-server-pc.ps1','update-agent.ps1') { `$e=`$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path `$f), [ref]`$null, [ref]`$e); if (`$e) { `$e; exit 1 } }"
       - name: Agent configure smoke test
         shell: pwsh
         run: |

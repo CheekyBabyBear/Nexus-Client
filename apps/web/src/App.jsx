@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Command, Monitor, MonitorPlay, Users, MessageCircle, Headphones, ListOrdered, SlidersHorizontal, Server,
-  Bell, ChevronDown, Check, X, LogOut, ShieldCheck, Circle,
+  Bell, ChevronDown, Check, X, LogOut, ShieldCheck, Circle, Rocket,
 } from 'lucide-react';
 import { NexusProvider, useNexus, THEMES } from './app/store.jsx';
 import { useRoute, go } from './app/router.js';
 import { useLeaseHeartbeat } from './app/lease.js';
+import { captureLaunch, clearLaunch, usePendingLaunch } from './app/figure.js';
 import { Avatar, Spinner, Toasts } from './components/ui.jsx';
 import { NotificationsPanel } from './components/Notifications.jsx';
 import { VoiceProvider, VoiceDock, IncomingCall } from './voice/VoiceContext.jsx';
@@ -41,6 +42,8 @@ export default function App() {
 function Root() {
   const n = useNexus();
   const route = useRoute();
+  // A launch request from a Figure OS shortcut, kept until it has been carried out.
+  useEffect(() => { captureLaunch(route.query); }, [route.query.launch, route.query.name]); // eslint-disable-line react-hooks/exhaustive-deps
   if (route.page === 'reset-password') return <ResetPassword token={route.query.token} />;
   if (n.boot === 'loading') return <div className="boot"><div className="brand-mark"><Command size={21} /></div><Spinner /></div>;
   if (n.boot === 'signedOut') {
@@ -90,6 +93,7 @@ function Shell({ route }) {
           <NotificationsBell />
         </div>
       </header>
+      <FigureLaunchBanner page={page} />
       <Suspense fallback={<div className="content"><Spinner /></div>}>{content}</Suspense>
       <footer className="footer"><span>© 2026 NEXUS</span><span>SOCIAL CLOUD GAMING <i /> BUILT FOR YOUR DEVICES</span></footer>
     </main>
@@ -160,3 +164,20 @@ function ProfileMenu() {
   </div>;
 }
 
+
+// Shown while a Figure OS shortcut is waiting to open a game or the desktop.
+function FigureLaunchBanner({ page }) {
+  const n = useNexus();
+  const launch = usePendingLaunch();
+  const live = n.hosts.find(h => ['starting', 'active', 'grace'].includes(h.me?.lease?.state));
+  useEffect(() => { if (launch && live && page !== 'stream') go(`stream/${live.host.id}`); }, [launch, live?.host.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!launch) return null;
+  const what = launch.kind === 'desktop' ? 'the Windows desktop' : launch.name;
+  return <div className="figure-launch" role="status">
+    <Rocket size={16} />
+    <div className="grow"><strong>Figure OS wants to open {what}</strong>
+      <span>{live ? `It opens on ${live.host.name} as soon as your session is ready.` : 'Take a turn on a PC and it opens by itself when your session starts.'}</span></div>
+    {!live && page !== 'queue' && <a className="primary-btn" href="#/queue">Go to queue</a>}
+    <button className="icon-btn" onClick={clearLaunch} aria-label="Cancel the Figure OS request"><X size={15} /></button>
+  </div>;
+}
