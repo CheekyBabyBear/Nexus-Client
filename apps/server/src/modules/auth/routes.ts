@@ -149,7 +149,11 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/auth/forgot-password', authLimit, async (req) => {
     const b = parse(z.object({ email }), req.body);
     const u = await one<any>(ctx.db, 'SELECT id, email FROM users WHERE email=$1', [b.email]);
-    if (u) { await sendEmailToken(u.id, u.email, 'reset'); await audit(ctx.db, u.id, 'auth.reset_requested', req.ip); }
+    if (u) {
+      try { await sendEmailToken(u.id, u.email, 'reset'); }
+      catch (e) { req.log.error({ err: (e as Error).message }, 'password reset email could not be sent'); }
+      await audit(ctx.db, u.id, 'auth.reset_requested', req.ip);
+    }
     return { ok: true }; // same answer whether or not the account exists
   });
 

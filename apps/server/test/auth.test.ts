@@ -142,6 +142,18 @@ describe('no email verification; password reset', () => {
     expect((await http(env.base, 'POST', '/api/auth/reset-password', { token, password: 'another new password' })).status).toBe(400);
   });
 
+  it('a mail server failure does not break forgot-password or reveal anything', async () => {
+    await register(env.base, 'mailfail');
+    const m = env.server.ctx.mailer;
+    const orig = m.send;
+    m.send = async () => { throw new Error('SMTP down'); };
+    try {
+      const r = await http(env.base, 'POST', '/api/auth/forgot-password', { email: 'mailfail@example.com' });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ ok: true });
+    } finally { m.send = orig; }
+  });
+
   it('change password keeps the current session and signs out others', async () => {
     const a = await register(env.base);
     const other = await http(env.base, 'POST', '/api/auth/login', { login: a.username, password: 'correct horse battery' });
