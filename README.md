@@ -42,6 +42,9 @@ powershell -ExecutionPolicy Bypass -File C:\nexus-client\idk-master\startup.ps1 
 
 Keep the PC signed in. Locking it is fine. The host agent runs in your session so it can open games.
 
+**Starting it from Figure OS:** run `remote-start.ps1` once, and Figure OS gets a **Start PC** button that
+starts NEXUS on days you forget. See [docs/FIGURE-OS.md](docs/FIGURE-OS.md#starting-nexus-from-figure-os).
+
 **Updating:** download the latest code and run `setup.ps1` again. It keeps your secrets, database and
 pairings. Press Enter at the pairing-code prompt to update only the server.
 
@@ -97,6 +100,7 @@ pairings. Press Enter at the pairing-code prompt to update only the server.
 ```
 setup.ps1      One-step setup on a Windows PC (server + gaming host)
 start.ps1      Starts everything after setup; startup.ps1 runs it at sign-in
+remote-start.ps1  Lets Figure OS start NEXUS (sets up nexus-starter.ps1)
 apps/web       React 19 + Vite web app
 apps/server    Fastify + PostgreSQL API, WebSockets, queue and lease engine
 host-agent     Windows host agent (Go): sessions, stream gateway, Steam, launcher

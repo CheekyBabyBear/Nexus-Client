@@ -165,11 +165,44 @@ jobs:
       - name: Parse PowerShell scripts
         shell: pwsh
         run: |
-          foreach ($f in 'setup.ps1', 'start.ps1', 'startup.ps1', 'install-launcher.ps1', 'install-guest-account.ps1', 'set-email.ps1', 'installer/nexus-switch-session.ps1', 'installer/install.ps1', 'installer/uninstall.ps1', 'installer/setup-server-pc.ps1', 'update-agent.ps1') {
+          foreach ($f in 'setup.ps1', 'start.ps1', 'startup.ps1', 'install-launcher.ps1', 'install-guest-account.ps1', 'set-email.ps1', 'installer/nexus-switch-session.ps1', 'installer/install.ps1', 'installer/uninstall.ps1', 'installer/setup-server-pc.ps1', 'update-agent.ps1', 'remote-start.ps1', 'nexus-starter.ps1') {
             $errs = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs) | Out-Null
             if ($errs) { $errs | Format-List; throw "$f has syntax errors" }
           }
-          powershell.exe -NoProfile -Command "foreach (`$f in 'setup.ps1','start.ps1','startup.ps1','install-launcher.ps1','install-guest-account.ps1','set-email.ps1','installer/nexus-switch-session.ps1','installer/install.ps1','installer/uninstall.ps1','installer/setup-server-pc.ps1','update-agent.ps1') { `$e=`$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path `$f), [ref]`$null, [ref]`$e); if (`$e) { `$e; exit 1 } }"
+          powershell.exe -NoProfile -Command "foreach (`$f in 'setup.ps1','start.ps1','startup.ps1','install-launcher.ps1','install-guest-account.ps1','set-email.ps1','installer/nexus-switch-session.ps1','installer/install.ps1','installer/uninstall.ps1','installer/setup-server-pc.ps1','update-agent.ps1','remote-start.ps1','nexus-starter.ps1') { `$e=`$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path `$f), [ref]`$null, [ref]`$e); if (`$e) { `$e; exit 1 } }"
+      - name: Remote start (Figure OS Start button) smoke test
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $d = Join-Path $env:RUNNER_TEMP 'rs'; New-Item -ItemType Directory -Force -Path $d | Out-Null
+          $key = 'k' * 64
+          (@{ key = $key; port = 9555 } | ConvertTo-Json) | Set-Content -LiteralPath "$d\cfg.json" -Encoding ascii
+          "param([switch] `$Quiet)`nStart-Sleep 2`nSet-Content -LiteralPath '$d\ran.txt' -Value ok" | Set-Content -LiteralPath "$d\fake-start.ps1" -Encoding ascii
+          $job = Start-Job -ScriptBlock { param($root, $d) & "$root\nexus-starter.ps1" -ConfigPath "$d\cfg.json" -StartScript "$d\fake-start.ps1" -LogPath "$d\log.txt" -WebPort 9 } -ArgumentList $PWD.Path, $d
+          function Call($method, $path, $hdr) {
+            try { $r = Invoke-WebRequest -UseBasicParsing -Method $method -Uri "http://127.0.0.1:9555$path" -Headers $hdr -TimeoutSec 10; return @{ code = [int] $r.StatusCode; body = $r.Content; headers = $r.Headers } }
+            catch { if ($_.Exception.Response) { return @{ code = [int] $_.Exception.Response.StatusCode; body = ''; headers = @{} } } else { return @{ code = 0; body = ''; headers = @{} } } }
+          }
+          $ok = $false
+          for ($i = 0; $i -lt 30 -and -not $ok; $i++) { if ((Call GET '/nexus-start/status' @{}).code -eq 200) { $ok = $true } else { Start-Sleep 1 } }
+          if (-not $ok) { Receive-Job $job; throw 'starter did not answer' }
+          $s = (Call GET '/nexus-start/status' @{}).body | ConvertFrom-Json
+          if ($s.nexusStarter -ne 1 -or $s.server -ne 'down' -or $s.starting) { throw "bad status: $($s | ConvertTo-Json -Compress)" }
+          $o = Call OPTIONS '/nexus-start/start' @{ Origin = 'https://cheekybabybear.github.io' }
+          if ($o.code -ne 204 -or $o.headers['Access-Control-Allow-Origin'] -ne '*') { throw "bad preflight: $($o.code)" }
+          if ((Call POST '/nexus-start/start' @{}).code -ne 401) { throw 'start without a key was not refused' }
+          if ((Call POST '/nexus-start/start' @{ 'X-Nexus-Key' = 'wrong' }).code -ne 401) { throw 'wrong key was not refused' }
+          if ((Call GET '/nexus-start/start' @{ 'X-Nexus-Key' = $key }).code -ne 405) { throw 'GET start was not refused' }
+          $st = Call POST '/nexus-start/start' @{ 'X-Nexus-Key' = $key }
+          if ($st.code -ne 202 -or -not ($st.body | ConvertFrom-Json).started) { throw "start failed: $($st.code) $($st.body)" }
+          $again = Call POST '/nexus-start/start' @{ 'X-Nexus-Key' = $key }
+          if ($again.code -ne 202 -or ($again.body | ConvertFrom-Json).started) { throw "second start should not run start.ps1 again: $($again.body)" }
+          $done = $false
+          for ($i = 0; $i -lt 30 -and -not $done; $i++) { $s = (Call GET '/nexus-start/status' @{}).body | ConvertFrom-Json; if (-not $s.starting -and $s.lastResult) { $done = $true } else { Start-Sleep 1 } }
+          if (-not $done -or $s.lastResult -ne 'ok' -or -not (Test-Path "$d\ran.txt")) { Get-Content "$d\log.txt"; throw "start.ps1 did not run: $($s | ConvertTo-Json -Compress)" }
+          if ((Call GET '/nope' @{}).code -ne 404) { throw 'unknown path should be 404' }
+          Get-Content "$d\log.txt"
+          Stop-Job $job; Remove-Job $job -Force
       - name: Agent configure smoke test
         shell: pwsh
         run: |
