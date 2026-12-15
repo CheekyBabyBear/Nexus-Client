@@ -43,6 +43,36 @@ after the next scan (Refresh in the Library, or restart the agent). Figure OS th
 `#/?launch=game:undertale&name=Undertale`. At the end of the session, processes in the game's own folder
 are closed, the same as for Steam games.
 
+## Starting NEXUS from Figure OS
+
+If you forget to start NEXUS on the PC, Figure OS can start it for you. Run this once on the gaming PC,
+from your NEXUS folder (it asks for administrator rights by itself):
+
+```
+powershell -ExecutionPolicy Bypass -File C:\nexus-client\idk-master\remote-start.ps1
+```
+
+It shows a start key and copies it. In Figure OS, open any Nexus cloud app (or the **Start Nexus** app) and
+press **Start PC**. Paste the key the first time; Figure OS remembers it on that device. When NEXUS is off,
+Figure OS also offers to start it by itself.
+
+How it works: a small helper, `nexus-starter.ps1`, runs at sign-in as the scheduled task
+"NEXUS Remote Start". It listens only on `127.0.0.1:9445`, and Tailscale Funnel publishes it at
+`https://<your NEXUS address>/nexus-start`, which keeps answering while Docker and the server are off.
+`GET /nexus-start/status` says whether the server is up. `POST /nexus-start/start` with the header
+`X-Nexus-Key` runs `start.ps1 -Quiet` once. That is all it can do. After 10 wrong keys in a minute it waits.
+
+The PC has to be on and signed in (locking it is fine), as for NEXUS itself. Asleep or shut down, nothing
+can reach it.
+
+```
+remote-start.ps1 -ShowKey    shows the key again
+remote-start.ps1 -NewKey     makes a new key (paste it into Figure OS again)
+remote-start.ps1 -Remove     turns it off
+```
+
+The log is `C:\ProgramData\NEXUS\remote-start.log`.
+
 ## Turning it on or off
 
 It is on by default after you update (run `setup.ps1` again). To use another Figure OS address, or to turn it off,

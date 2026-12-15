@@ -113,6 +113,13 @@ try {
         Quiet { & $ts funnel --bg --set-path /nexus "http://127.0.0.1:$GatewayLocalPort/nexus" }
         Quiet { & $ts funnel --bg --set-path /stream "http://127.0.0.1:$GatewayLocalPort/stream" }
       }
+      # Figure OS's Start button (remote-start.ps1) lives at /nexus-start.
+      $remoteStart = Join-Path $env:ProgramData 'NEXUS\remote-start.json'
+      if (Test-Path -LiteralPath $remoteStart) {
+        $rsPort = 9445
+        try { $p = (Get-Content -LiteralPath $remoteStart -Raw | ConvertFrom-Json).port; if ($p) { $rsPort = [int] $p } } catch { }
+        Quiet { & $ts funnel --bg --set-path /nexus-start "http://127.0.0.1:$rsPort/nexus-start" }
+      }
       $name = ((& $ts status --json | ConvertFrom-Json).Self.DNSName).TrimEnd('.')
       Ok "NEXUS is at https://$name"
     }
