@@ -1,0 +1,37 @@
+name: Host agent download
+# Publishes the Windows host agent as a download, so a friend's PC can be set up without building it.
+# The one-click installer (My PCs) and installer/add-friend-pc.ps1 fetch it from the
+# "nexus-client-host-agent" release and check it against the .sha256 file next to it.
+on:
+  push:
+    branches: [master]
+    paths: ['host-agent/**', '.github/workflows/host-agent-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: host-agent-release, cancel-in-progress: false }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: nexus-client-host-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: host-agent/go.sum }
+      - name: Build
+        working-directory: host-agent
+        run: |
+          go test ./...
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o ../dist/nexus-host-agent.exe ./cmd/nexus-host-agent
+          cd ../dist && sha256sum nexus-host-agent.exe | cut -d' ' -f1 > nexus-host-agent.exe.sha256 && cat nexus-host-agent.exe.sha256
+      - name: Publish
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${{ github.repository }}/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "NEXUS host agent (latest)" \
+              --notes "Windows host agent built from master. Used by the one-click installer for adding a gaming PC; you do not need to download it yourself."
+          fi
+          gh release upload "$TAG" dist/nexus-host-agent.exe dist/nexus-host-agent.exe.sha256 --clobber

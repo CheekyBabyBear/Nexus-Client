@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Server, Plus, KeyRound, Monitor, Trash2, ShieldCheck, Copy, UserPlus, Lock, Users, Globe, History, Settings2, Unplug, Cpu, LayoutGrid, RefreshCw, ArrowUp, ArrowDown, X, Check } from 'lucide-react';
+import { Server, Plus, KeyRound, Monitor, Trash2, ShieldCheck, Copy, UserPlus, Lock, Users, Globe, History, Settings2, Unplug, Cpu, LayoutGrid, RefreshCw, ArrowUp, ArrowDown, X, Check, Download } from 'lucide-react';
 import { del, get, patch, post, put } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus, THEMES } from '../app/store.jsx';
+import { downloadFriendInstaller } from '../app/friendInstaller.js';
 import { Avatar, Button, Confirm, Countdown, Empty, Field, Modal, Spinner, Toggle, timeAgo } from '../components/ui.jsx';
 
 export default function MyPCs({ hostId }) {
@@ -78,10 +79,12 @@ function Setup({ s }) {
     <div className="panel-card">
       <div className="panel-title"><div><h3>Pair the host agent</h3><p>The agent runs on the Windows PC, connects out to NEXUS, and only does what the queue allows.</p></div><KeyRound size={18} /></div>
       <ol className="steps">
-        <li>On the gaming PC, run the NEXUS installer (installs Sunshine, the browser streamer and the agent).</li>
-        <li>Create a one-time pairing code below. It works once and expires in 10 minutes.</li>
-        <li>Enter the code in the installer, or run the command in PowerShell.</li>
+        <li>On the gaming PC, download the one-click installer below and double-click it. It sets up Apollo, a free Tailscale address for the stream, and the agent. You sign in to Tailscale once with any free account.</li>
+        <li>When it asks for a pairing code, create one below. It works once and expires in 10 minutes.</li>
+        <li>Paste the code into the installer. That's it.</li>
       </ol>
+      <div className="center"><Button kind="secondary" onClick={() => { try { downloadFriendInstaller(code?.serverUrl ?? window.location.origin); } catch (e) { n.toast(e.message, 'error'); } }}><Download size={14} /> Download the one-click installer (Windows)</Button></div>
+      <p className="muted small">If Windows says it protected your PC, click More info, then Run anyway.</p>
       {code ? <div className="pair-code">
         <div className="code-big" aria-label="Pairing code">{code.code}</div>
         <small className="muted">Expires in <Countdown to={new Date(code.at + code.expiresInSec * 1000)} onDone={() => setCode(null)} /></small>

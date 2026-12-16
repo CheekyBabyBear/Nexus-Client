@@ -26,13 +26,18 @@
   .\install.ps1 -Server https://nexus.example.com -Code ABCD-EFGH -PublicUrl https://pc.example.net:8443 -CertFile C:\certs\pc.pem -KeyFile C:\certs\pc.key
 
 .EXAMPLE
+  # A friend's PC on someone else's NEXUS site: use installer\add-friend-pc.ps1 (or the one-click
+  # download in My PCs), which sets up Apollo, Tailscale Funnel and the agent, then runs this script.
+
+.EXAMPLE
   # TLS terminated by a tunnel (e.g. Cloudflare Tunnel) in front of the gateway on :8443
   .\install.ps1 -Server https://nexus.example.com -Code ABCD-EFGH -PublicUrl https://pc.example.net -BehindTlsProxy
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)] [string] $Server,
-  [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$')] [string] $Code,
+  # Leave out to be asked for it at the pairing step (codes expire after 10 minutes, so this is safer for slow installs).
+  [ValidatePattern('^$|^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$')] [string] $Code,
   [string] $PublicUrl,
   [string] $CertFile,
   [string] $KeyFile,
@@ -43,6 +48,8 @@ param(
   [string] $AgentExe = (Join-Path $PSScriptRoot 'nexus-host-agent.exe'),
   [string] $StreamerZip,
   [string] $SunshineUser = 'nexus',
+  # Given by add-friend-pc.ps1 after it set fresh Sunshine/Apollo credentials; otherwise you are asked.
+  [System.Security.SecureString] $SunshinePassword,
   [switch] $SkipSunshine,
   [switch] $SkipStreamer,
   [switch] $NoStart
@@ -131,8 +138,15 @@ function Pair-Streamer {
   if (-not $pin) { throw 'the streamer did not return a PIN' }
   Write-Host ''
   Write-Host "    PIN: $pin" -ForegroundColor White
-  Write-Host '    Open https://localhost:47990, sign in, go to the PIN tab and enter it (any device name).'
-  Write-Host '    Waiting for you to send it...'
+  # The agent can send the PIN itself with the saved credentials; older agents have no "pin" command.
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { & $agent pin --config $configPath $pin 2>&1 | Out-Null; $auto = ($LASTEXITCODE -eq 0) } catch { $auto = $false } finally { $ErrorActionPreference = $old }
+  if ($auto) {
+    Ok 'PIN sent to Sunshine automatically.'
+  } else {
+    Write-Host '    Open https://localhost:47990, sign in, go to the PIN tab and enter it (any device name).'
+    Write-Host '    Waiting for you to send it...'
+  }
   $rest = $reader.ReadToEnd()
   if ($rest -match 'Fail|Error') { throw "pairing did not finish: $rest" }
   Ok 'Streamer paired with Sunshine.'
@@ -241,9 +255,14 @@ if (-not (($machinePath -split ';') -contains $installDir)) {
 Step 'Sunshine web UI credentials'
 Write-Host '    Use the username and password you set when you first opened Sunshine (https://localhost:47990).'
 Write-Host '    They stay in the agent config on this PC and are never sent to NEXUS.'
-$user = Read-Host "    Sunshine username [$SunshineUser]"
-if (-not $user) { $user = $SunshineUser }
-$secure = Read-Host '    Sunshine password' -AsSecureString
+if ($SunshinePassword) {
+  $user = $SunshineUser; $secure = $SunshinePassword
+  Ok "Using the Sunshine login '$user' that this installer just created."
+} else {
+  $user = Read-Host "    Sunshine username [$SunshineUser]"
+  if (-not $user) { $user = $SunshineUser }
+  $secure = Read-Host '    Sunshine password' -AsSecureString
+}
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
   $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
@@ -256,8 +275,20 @@ Ok 'Saved.'
 
 # ---- 5. Pair -----------------------------------------------------------------------------------
 Step 'Pairing with NEXUS'
-& $agent pair --config $configPath --server $Server --code $Code.ToUpper()
-if ($LASTEXITCODE -ne 0) { throw 'Pairing failed. Create a new code in My PCs (codes expire after 10 minutes) and rerun.' }
+$pairedOk = $false
+for ($try = 1; $try -le 3 -and -not $pairedOk; $try++) {
+  if (-not $Code) {
+    Write-Host "    On $Server, open My PCs, pick (or add) this PC and click Create pairing code."
+    do { $Code = (Read-Host '    Pairing code').Trim() } until ($Code -match '^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$')
+  }
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { & $agent pair --config $configPath --server $Server --code $Code.ToUpper() } finally { $ErrorActionPreference = $old }
+  if ($LASTEXITCODE -eq 0) { $pairedOk = $true } else {
+    Warn 'Pairing did not work. Codes work once and expire after 10 minutes: create a new one.'
+    $Code = ''
+  }
+}
+if (-not $pairedOk) { throw 'Pairing failed. Create a new code in My PCs and rerun.' }
 
 # ---- 6. Gateway -------------------------------------------------------------------------------
 Step 'Stream gateway'
