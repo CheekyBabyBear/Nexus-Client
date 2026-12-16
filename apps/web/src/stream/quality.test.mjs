@@ -29,7 +29,7 @@ test('a Chromebook gets Eco and H.264', async () => {
   assert.equal(s.recommended, 'eco');
   assert.equal(pickCodec('eco', s), 'h264');
   const st = streamSettings('eco', s, { width: 1366 });
-  assert.equal(st.width, 1280); assert.equal(st.height, 720); assert.equal(st.fps, 30);
+  assert.equal(st.width, 1280); assert.equal(st.height, 720); assert.equal(st.fps, 60);
 });
 
 test('no hardware HEVC/AV1 falls back to H.264 even on Quality', async () => {
@@ -54,5 +54,5 @@ test('without MediaCapabilities, H.264 still works', async () => {
 test('settings never exceed the display', () => {
   const st = streamSettings('quality', { codecs: { h264: { supported: true } } }, { width: 1920 });
   assert.equal(st.width, 1920); assert.equal(st.height, 1080);
-  assert.ok(st.bitrateKbps < 35000);
+  assert.ok(st.bitrateKbps < 20000);
 });

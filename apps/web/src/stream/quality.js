@@ -1,10 +1,14 @@
 // Stream quality: what this device can decode, and which preset suits it.
 // Eco is for Chromebooks and low-end laptops; Quality needs hardware decode of a modern codec.
+// Every preset is 60 FPS (a 30 FPS frame alone waits up to 33 ms) and keeps the bitrate modest:
+// the stream runs over TCP, where more data than the link carries turns straight into delay.
+// The PC's stream gateway applies these numbers to the streamer: keep them in step with
+// StreamPresets in host-agent/internal/gateway/lowlatency.go.
 
 export const PRESETS = {
-  eco:      { id: 'eco',      label: 'Eco',      width: 1280, height: 720,  fps: 30, bitrateKbps: 6000,  codecs: ['h264'] },
-  balanced: { id: 'balanced', label: 'Balanced', width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codecs: ['hevc', 'h264'] },
-  quality:  { id: 'quality',  label: 'Quality',  width: 2560, height: 1440, fps: 60, bitrateKbps: 35000, codecs: ['av1', 'hevc', 'h264'] },
+  eco:      { id: 'eco',      label: 'Eco',      width: 1280, height: 720,  fps: 60, bitrateKbps: 5000,  codecs: ['h264'] },
+  balanced: { id: 'balanced', label: 'Balanced', width: 1920, height: 1080, fps: 60, bitrateKbps: 10000, codecs: ['hevc', 'h264'] },
+  quality:  { id: 'quality',  label: 'Quality',  width: 2560, height: 1440, fps: 60, bitrateKbps: 20000, codecs: ['av1', 'hevc', 'h264'] },
 };
 
 const CODEC_MIME = {

@@ -123,7 +123,9 @@ func New(opt Options) (*Gateway, error) {
 			}
 			r.Out.Header.Set(fh, user)
 			stripCookie(r.Out)
+			prepareUpstream(r.Out)
 		},
+		ModifyResponse: tuneResponse,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("gateway: upstream error: %v", err)
 			page(w, http.StatusBadGateway, "The streamer on this PC is not responding", "The host may be restarting. Go back to NEXUS and try again.")
