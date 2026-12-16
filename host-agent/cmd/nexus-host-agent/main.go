@@ -31,6 +31,7 @@ Usage:
   nexus-host-agent run [--simulate-streaming]
   nexus-host-agent detect
   nexus-host-agent games list|add ID PATH [NAME]|remove ID
+  nexus-host-agent pin 1234        (installer: sends the streamer's pairing PIN to Sunshine/Apollo)
   nexus-host-agent spectate setup   (once, on Apollo: lets other players watch, view only)
   nexus-host-agent autostart install|remove
   nexus-host-agent version
@@ -104,6 +105,10 @@ func main() {
 			log.Fatalf("not paired yet (%v). Run: nexus-host-agent pair --server URL --code CODE", err)
 		}
 		if err := run(cfg, *simulate); err != nil {
+			log.Fatal(err)
+		}
+	case "pin":
+		if err := submitPin(*cfgPath, fs.Arg(0), os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 	case "spectate":

@@ -47,6 +47,26 @@ Afterwards:
 - If the streamer pairing was skipped, see [WINDOWS-HOST.md](WINDOWS-HOST.md#two-one-time-steps-at-the-pc).
 - Test the stream from another device. On the PC itself, the streamed mouse and your real mouse fight each other.
 
+## Add a friend's PC
+
+A friend can lend their own Windows gaming PC to your NEXUS site. They don't need a server, a domain or port forwarding.
+
+1. They sign up on your NEXUS site, open **My PCs > Add a PC** and name it.
+2. In that PC's **Setup** tab they click **Download the one-click installer (Windows)** and double-click
+   `nexus-client-add-pc.cmd` on the gaming PC. Your site's address is built into the file. If Windows says it
+   protected the PC, they click **More info > Run anyway**, then **Yes** for administrator rights.
+3. The installer (`installer/add-friend-pc.ps1`) downloads the host agent (the `nexus-client-host-agent`
+   release, checked against its SHA-256, or builds it from source if that is missing), installs Apollo with a
+   random login only the agent uses, and installs Tailscale.
+4. They sign in to Tailscale once with their own free account. The PC is named `nexus-client-pc` there, and only
+   the stream paths (`/nexus`, `/stream`) are published with Funnel. The first time, Tailscale prints a link to
+   allow Funnel: they open it, allow it and press Enter.
+5. When it asks for a pairing code, they click **Create pairing code** in **My PCs** and paste it. The rest
+   (browser streamer, WebSocket streaming, start at sign-in, the streamer's PIN) happens by itself.
+
+The friend owns that PC on NEXUS and decides who may play on it in **My PCs > Access**.
+The host agent download is published by the `Host agent download` workflow on every push to master that touches `host-agent/`.
+
 ## Good to know
 
 - Keep the PC on and signed in. Docker Desktop and Tailscale start at sign-in, and the server containers restart on their own.
