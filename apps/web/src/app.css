@@ -246,3 +246,8 @@ a.primary-btn,a.secondary-btn{text-decoration:none}
 .launcher-app small{font-size:9px;color:var(--muted);margin-top:3px}
 
 .figure-launch{display:flex;align-items:center;gap:12px;margin:18px clamp(22px,4vw,58px) 0;padding:12px 14px;border:1px solid rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.09);border-radius:11px;color:var(--accent)}.figure-launch .grow{flex:1;color:var(--text)}.figure-launch strong,.figure-launch span{display:block}.figure-launch strong{font-size:11px}.figure-launch span{font-size:9px;color:var(--muted);margin-top:3px}
+
+/* Spectating: who's watching */
+.watchers-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;color:var(--accent)}.watchers-row small{font-size:9px;color:var(--muted)}
+.watcher-avatars{display:inline-flex}.watcher-avatars>*+*{margin-left:-6px}
+.watcher-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:10px;color:var(--text)}

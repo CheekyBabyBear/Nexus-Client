@@ -37,6 +37,8 @@ type Info struct {
 	Steam        Component `json:"steam"`
 	GatewayURL   string    `json:"gatewayUrl,omitempty"`
 	Game         string    `json:"game,omitempty"`
+	// Spectate is true when other players can watch this PC's stream (Apollo view-only pairing done).
+	Spectate bool `json:"spectate"`
 }
 
 // VendorEncoders maps a GPU name to the hardware encoders Sunshine can usually use with it.

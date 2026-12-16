@@ -25,6 +25,8 @@ type Claims struct {
 	Mode   string      `json:"mode"`
 	Perms  Permissions `json:"perms"`
 	Preset string      `json:"preset"`
+	// Role is "watch" for a spectator ticket (view only, never counts as the player); empty means play.
+	Role string `json:"role,omitempty"`
 	Iat    int64       `json:"iat"`
 	Exp    int64       `json:"exp"`
 	Jti    string      `json:"jti"`

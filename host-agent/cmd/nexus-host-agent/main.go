@@ -31,6 +31,7 @@ Usage:
   nexus-host-agent run [--simulate-streaming]
   nexus-host-agent detect
   nexus-host-agent games list|add ID PATH [NAME]|remove ID
+  nexus-host-agent spectate setup   (once, on Apollo: lets other players watch, view only)
   nexus-host-agent autostart install|remove
   nexus-host-agent version
 
@@ -103,6 +104,13 @@ func main() {
 			log.Fatalf("not paired yet (%v). Run: nexus-host-agent pair --server URL --code CODE", err)
 		}
 		if err := run(cfg, *simulate); err != nil {
+			log.Fatal(err)
+		}
+	case "spectate":
+		if fs.NArg() < 1 || fs.Arg(0) != "setup" {
+			log.Fatal("spectate setup")
+		}
+		if err := spectateSetup(*cfgPath, os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 	case "autostart":

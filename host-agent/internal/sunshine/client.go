@@ -34,7 +34,7 @@ func New(base, user, pass string) (*Client, error) {
 		return nil, errors.New("sunshine: the API URL must be on this PC (localhost)")
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // loopback only, enforced above
-	jar, _ := cookiejar.New(nil) // holds Apollo's login session cookie
+	jar, _ := cookiejar.New(nil)                                                  // holds Apollo's login session cookie
 	return &Client{base: u.String(), user: user, pass: pass, http: &http.Client{Transport: tr, Jar: jar, Timeout: 15 * time.Second}}, nil
 }
 
@@ -150,4 +150,97 @@ func (c *Client) ApplyInput(ctx context.Context, in Input) (changed bool, err er
 		}
 	}
 	return true, errors.New("sunshine did not come back after applying input settings")
+}
+
+// ---- Apollo client permissions (spectating) ------------------------------------------------
+
+// Apollo permission bits (crypto::PERM in Apollo). A spectator client gets only View and List.
+const (
+	PermAllInputs     uint32 = 0x00001F00
+	PermAllOperations uint32 = 0x001F0000
+	PermList          uint32 = 0x01000000
+	PermView          uint32 = 0x02000000
+	PermLaunch        uint32 = 0x04000000
+	PermSpectator            = PermView | PermList
+)
+
+// PairedClient is one Moonlight client paired with Apollo.
+type PairedClient struct {
+	Name                    string  `json:"name"`
+	UUID                    string  `json:"uuid"`
+	Perm                    *uint32 `json:"perm"` // missing on plain Sunshine
+	DisplayMode             string  `json:"display_mode"`
+	EnableLegacyOrdering    *bool   `json:"enable_legacy_ordering,omitempty"`
+	AllowClientCommands     *bool   `json:"allow_client_commands,omitempty"`
+	AlwaysUseVirtualDisplay *bool   `json:"always_use_virtual_display,omitempty"`
+	Do                      []any   `json:"do,omitempty"`
+	Undo                    []any   `json:"undo,omitempty"`
+}
+
+// ViewOnly reports whether the client can watch but not send any input, launch or close apps.
+func (p PairedClient) ViewOnly() bool {
+	return p.Perm != nil && *p.Perm&PermView != 0 && *p.Perm&(PermAllInputs|PermAllOperations|PermLaunch) == 0
+}
+
+// ErrNotApollo means the host has no per-client permissions (plain Sunshine), so a spectator
+// could not be kept from sending input.
+var ErrNotApollo = errors.New("spectating needs Apollo (plain Sunshine gives every paired client full control)")
+
+// Clients lists the paired clients and their permissions (Apollo only).
+func (c *Client) Clients(ctx context.Context) ([]PairedClient, error) {
+	var out struct {
+		Status     bool           `json:"status"`
+		NamedCerts []PairedClient `json:"named_certs"`
+	}
+	if err := c.do(ctx, "GET", "/api/clients/list", nil, &out); err != nil {
+		if errors.Is(err, errUnauthorized) {
+			return nil, err
+		}
+		return nil, ErrNotApollo
+	}
+	return out.NamedCerts, nil
+}
+
+// MakeViewOnly sets a paired client's permissions to View and List, keeping its other settings.
+func (c *Client) MakeViewOnly(ctx context.Context, p PairedClient) error {
+	body := map[string]any{"uuid": p.UUID, "name": p.Name, "display_mode": p.DisplayMode, "perm": PermSpectator}
+	if p.EnableLegacyOrdering != nil {
+		body["enable_legacy_ordering"] = *p.EnableLegacyOrdering
+	}
+	if p.AllowClientCommands != nil {
+		body["allow_client_commands"] = *p.AllowClientCommands
+	}
+	if p.AlwaysUseVirtualDisplay != nil {
+		body["always_use_virtual_display"] = *p.AlwaysUseVirtualDisplay
+	}
+	if p.Do != nil {
+		body["do"] = p.Do
+	}
+	if p.Undo != nil {
+		body["undo"] = p.Undo
+	}
+	var out struct {
+		Status bool `json:"status"`
+	}
+	if err := c.do(ctx, "POST", "/api/clients/update", body, &out); err != nil {
+		return err
+	}
+	if !out.Status {
+		return errors.New("apollo refused to update the client's permissions")
+	}
+	return nil
+}
+
+// SubmitPin completes a Moonlight pairing that is waiting for its PIN, naming the new client.
+func (c *Client) SubmitPin(ctx context.Context, pin, name string) error {
+	var out struct {
+		Status any `json:"status"`
+	}
+	if err := c.do(ctx, "POST", "/api/pin", map[string]string{"pin": pin, "name": name}, &out); err != nil {
+		return err
+	}
+	if out.Status == false || out.Status == "false" {
+		return errors.New("apollo did not accept the PIN")
+	}
+	return nil
 }

@@ -228,7 +228,6 @@ describe('single-player queue', () => {
     await expect(env.db.query(`INSERT INTO host_leases(host_id, user_id, mode, state) VALUES ($1,$2,'desktop','active')`, [host.id, B.id]))
       .rejects.toMatchObject({ code: '23505' });
     await expect(env.db.query(`UPDATE hosts SET capacity=2 WHERE id=$1`, [host.id])).rejects.toMatchObject({ code: '23514' });
-    await expect(env.db.query(`UPDATE hosts SET allow_spectators=true WHERE id=$1`, [host.id])).rejects.toMatchObject({ code: '23514' });
   });
 
   it('two server processes racing on the same host still produce one lease holder', async () => {

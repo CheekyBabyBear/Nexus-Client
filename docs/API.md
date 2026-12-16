@@ -113,6 +113,8 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 | POST | `/api/hosts/:id/invites` | access | Invite a friend to the queue. They must already have access. |
 | GET | `/api/hosts/:id/sessions` | owner | History. |
 | POST | `/api/hosts/:id/stream/ticket` | lease holder | `{ leaseId, preset: eco, balanced or quality }` → `{ connectUrl, expiresAt }`. The ticket is signed with Ed25519, lasts 60 s, is single use, and is bound to host, lease and user. The owner gets 403 for someone else's lease. |
+| POST | `/api/hosts/:id/watch/ticket` | anyone with view access, or the owner | `{ preset? }` → `{ connectUrl }`. A view-only "watch" ticket for the current lease. Needs the owner's `allowSpectators`, the PC's view-only spectator pairing (`agent_info.spectate`), an active lease that isn't yours, and the player's `allowWatchers`. It never renews the player's lease. |
+| POST | `/api/hosts/:id/session/watchers` | lease holder | `{ leaseId, allow }`. Turns watching on or off for this turn; off disconnects current watchers. |
 | POST | `/api/hosts/:id/session/mode` | holder | `{ leaseId, mode: steam or desktop }`. Both modes share the same lease. |
 | GET | `/api/hosts/:id/games?q=` | access | The Steam library reported by the agent. Nothing is hardcoded. |
 | POST | `/api/hosts/:id/games/refresh` | owner | |

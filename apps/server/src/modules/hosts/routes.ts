@@ -68,13 +68,17 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     const b = parse(z.object({
       name: z.string().trim().min(1).max(50).optional(), steamEnabled: z.boolean().optional(), desktopEnabled: z.boolean().optional(),
       offerTimeoutSec: z.number().int().min(15).max(600).nullable().optional(), graceSec: z.number().int().min(10).max(900).nullable().optional(),
+      allowSpectators: z.boolean().optional(),
     }).strict(), req.body);
     await ownerOf(id, req.user!.id);
     await q.withHost(id, async (c) => {
       await c.query(`UPDATE hosts SET name=coalesce($2,name), steam_enabled=coalesce($3,steam_enabled), desktop_enabled=coalesce($4,desktop_enabled),
         offer_timeout_sec = CASE WHEN $5 THEN $6 ELSE offer_timeout_sec END, grace_sec = CASE WHEN $7 THEN $8 ELSE grace_sec END WHERE id=$1`,
       [id, b.name ?? null, b.steamEnabled ?? null, b.desktopEnabled ?? null, b.offerTimeoutSec !== undefined, b.offerTimeoutSec ?? null, b.graceSec !== undefined, b.graceSec ?? null]);
+      if (b.allowSpectators !== undefined) await c.query('UPDATE hosts SET allow_spectators=$2 WHERE id=$1', [id, b.allowSpectators]);
     });
+    // Watching turned off: anyone watching right now is disconnected at once.
+    if (b.allowSpectators === false) ctx.services.agentBus?.send(id, { type: 'spectators.drop' });
     ctx.hub.toTopic(`host:${id}`, { type: 'queue.changed', hostId: id });
     return q.state(id, req.user!.id);
   });

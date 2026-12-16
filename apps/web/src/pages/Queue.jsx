@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ListOrdered, Monitor, Gamepad2, Clock3, Play, LogOut, Pause, PlayCircle, Wrench, UserX, Power, AlertTriangle, Send, Server } from 'lucide-react';
+import { ListOrdered, Monitor, Gamepad2, Clock3, Play, LogOut, Pause, PlayCircle, Wrench, UserX, Power, AlertTriangle, Send, Server, Eye } from 'lucide-react';
 import { del, get, post } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus } from '../app/store.jsx';
 import { pendingLaunch } from '../app/figure.js';
+import { watchStream } from '../stream/watch.js';
 import { Avatar, Button, Confirm, Countdown, Empty, Modal, Spinner, timeAgo } from '../components/ui.jsx';
 
 export function hostStatusText(h) {
@@ -106,9 +107,11 @@ export function HostQueue({ hostId }) {
     <div className="panel-card">
       <div className="panel-title"><div><h3>Now playing</h3></div></div>
       {s.activePlayer ? <div className="person-row"><Avatar user={s.activePlayer.user} /><div className="grow"><strong>{s.activePlayer.user?.displayName ?? 'Someone'}</strong><small>{modeLabel(s.activePlayer.mode)} · {s.activePlayer.state === 'grace' ? 'reconnecting' : s.activePlayer.startedAt ? `since ${timeAgo(s.activePlayer.startedAt)}` : s.activePlayer.state}</small></div>
+        {s.activePlayer.canWatch && <Button busy={busy === 'watch'} onClick={async () => { setBusy('watch'); await watchStream(hostId, n.toast); setBusy(null); }}><Eye size={13} /> Watch</Button>}
         {isOwner && <Button kind="secondary" onClick={() => setConfirm('endActive')}><Power size={13} /> End</Button>}</div> :
         s.offer ? <div className="person-row"><Avatar user={s.offer.user} /><div className="grow"><strong>{s.offer.user?.displayName}</strong><small>Deciding · <Countdown to={s.offer.expiresAt} /></small></div></div> :
           <p className="muted small">Nobody is playing.</p>}
+      {s.activePlayer && <WatchInfo s={s} />}
       <div className="panel-title mt"><div><h3>Waiting</h3><p>{s.waiting.length} in line</p></div>
         <Button kind="secondary" onClick={() => setInvite(true)}><Send size={13} /> Invite</Button></div>
       {s.waiting.length === 0 ? <p className="muted small">No one is waiting.</p> : <div className="queue-list">{s.waiting.map(w => <div key={w.user?.id ?? w.position} className={`queue-entry ${w.user?.id === n.me.id ? 'you-entry' : ''}`}>
@@ -132,6 +135,23 @@ export function HostQueue({ hostId }) {
     {confirm === 'force' && <Confirm title="Force release the PC?" danger confirmLabel="Force release" onClose={() => setConfirm(null)} onConfirm={() => act('force', () => post(`${base}/session/force-release`), 'Released')}>Use this only if the PC is stuck. NEXUS has not received confirmation that the last session closed. Make sure nobody is still connected.</Confirm>}
     {confirm?.remove && <Confirm title={`Remove ${confirm.remove.displayName} from the queue?`} confirmLabel="Remove" onClose={() => setConfirm(null)} onConfirm={() => act('remove', () => del(`${base}/queue/${confirm.remove.id}`), 'Removed')}>They can join again later.</Confirm>}
     {invite && <HostInviteModal host={s.host} onClose={() => setInvite(false)} />}
+  </div>;
+}
+
+// Who's watching, or why you can't watch (only when the owner allows watching).
+function WatchInfo({ s }) {
+  const a = s.activePlayer;
+  const watchers = a.watchers ?? [];
+  if (!s.host.allowSpectators) return null;
+  const mine = !!s.me.lease;
+  const why = a.canWatch || mine ? null : !s.host.spectateReady ? 'Watching is not set up on this PC yet.'
+    : a.allowWatchers === false ? 'The player turned watching off.' : a.state !== 'active' ? 'You can watch once the stream is running.'
+      : !s.me.access?.canView ? "You don't have permission to view this PC." : null;
+  return <div className="watchers-row">
+    <Eye size={13} />
+    {watchers.length ? <><span className="watcher-avatars">{watchers.slice(0, 5).map(u => <Avatar key={u.id} user={u} size={20} />)}</span>
+      <small>{watchers.length === 1 ? `${watchers[0].displayName} is watching` : `${watchers.length} watching`}</small></> : <small className="muted">Nobody is watching</small>}
+    {why && <small className="muted"> · {why}</small>}
   </div>;
 }
 

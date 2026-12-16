@@ -227,6 +227,7 @@ function sanitizeInfo(info: any) {
     displays: Array.isArray(info.displays) ? info.displays.slice(0, 6).map((d: any) => ({ name: str(d?.name, 60), width: Number(d?.width) || 0, height: Number(d?.height) || 0, primary: !!d?.primary })) : undefined,
     gatewayUrl: typeof info.gatewayUrl === 'string' && /^https:\/\/[^\s]{3,200}$/.test(info.gatewayUrl) ? info.gatewayUrl : undefined,
     game: str(info.game),
+    spectate: typeof info.spectate === 'boolean' ? info.spectate : undefined,
   };
   Object.keys(out).forEach(k => out[k] === undefined && delete out[k]);
   return out;

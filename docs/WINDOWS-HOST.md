@@ -104,6 +104,23 @@ schtasks /End /TN "NEXUS Host Agent"; schtasks /Run /TN "NEXUS Host Agent"
 Some games refuse remote play, virtual controllers or input injection (anti-cheat, DRM, launchers
 that need a sign-in). NEXUS does not bypass that.
 
+## Spectating (letting people watch)
+
+Other people with access to the PC can watch whoever is playing, view only. It needs **Apollo**
+(plain Sunshine gives every paired client full control, so it can't keep a spectator's hands off).
+
+1. Once, in an elevated PowerShell on the PC: `nexus-host-agent spectate setup`. It pairs a second
+   streamer user (`nexus-spectator`) with Apollo as the client **NEXUS spectator** and gives it only
+   the *View Streams* and *List Apps* permissions. Apollo then ignores its keyboard, mouse and
+   controllers and refuses to launch or close apps. The agent checks this every minute and takes away
+   any extra permission someone adds to that client in Apollo's web UI.
+2. In NEXUS, My PCs, turn on **Let people watch**.
+
+A **Watch** button then shows on the PC's queue page while someone is playing. The player sees who
+is watching on the Play page and can turn watching off for their turn, which disconnects watchers
+at once. Watchers never keep the player's turn alive, and the gateway only lets them read pages
+and open the stream.
+
 ## Commands
 
 ```
@@ -114,6 +131,7 @@ nexus-host-agent configure [--show] [--sunshine-user U --sunshine-password-stdin
 nexus-host-agent detect          # GPU encoders, Sunshine, Steam, displays
 nexus-host-agent run             # what the scheduled task runs
 nexus-host-agent autostart install|remove
+nexus-host-agent spectate setup  # once, on Apollo: lets people watch, view only
 ```
 
 ## Removing
