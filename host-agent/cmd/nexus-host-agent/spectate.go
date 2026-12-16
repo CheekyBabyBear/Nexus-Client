@@ -204,9 +204,9 @@ func spectateSetup(cfgPath string, out io.Writer) error {
 			return fmt.Errorf("the streamer did not return a pairing PIN (%v)", err)
 		}
 		fmt.Fprintf(out, "Pairing with Apollo (PIN %s, sent automatically)...\n", first["Pin"])
-		// The streamer may still be starting its pairing request to Apollo: retry the PIN briefly.
+		// The streamer may still be starting its pairing request to Apollo: keep offering the PIN for up to 20 s.
 		var pinErr error
-		for i := 0; i < 10; i++ {
+		for i := 0; i < 20; i++ {
 			if pinErr = sun.SubmitPin(ctx, first["Pin"], SpectatorClientName); pinErr == nil {
 				break
 			}
