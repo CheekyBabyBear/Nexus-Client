@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff, Phone, PhoneIncoming, Loader2, AlertTriangle } from 'lucide-react';
+import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff, Phone, PhoneIncoming, Loader2, AlertTriangle, Volume2 } from 'lucide-react';
 import { post } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus } from '../app/store.jsx';
@@ -86,6 +86,14 @@ export function VoiceProvider({ children }) {
     }, 1000);
     return () => clearInterval(t);
   }, [n]);
+  const startAudio = useCallback(() => vcRef.current?.startAudio(), []);
+  // If the browser blocked voice playback (autoplay rules), the next click or key press anywhere turns it on.
+  useEffect(() => {
+    if (!state.audioBlocked) return;
+    const unlock = () => vcRef.current?.startAudio();
+    window.addEventListener('pointerdown', unlock, true); window.addEventListener('keydown', unlock, true);
+    return () => { window.removeEventListener('pointerdown', unlock, true); window.removeEventListener('keydown', unlock, true); };
+  }, [state.audioBlocked]);
   const toggleMute = useCallback(() => { const vc = vcRef.current; if (vc) vc.setMuted(!vc.muted); }, []);
   const toggleDeafen = useCallback(() => { const vc = vcRef.current; if (vc) vc.setDeafened(!vc.deafened); }, []);
 
@@ -130,7 +138,7 @@ export function VoiceProvider({ children }) {
   const selectSpeaker = async (id) => { setPrefs({ speaker: id }); await vcRef.current?.selectSpeaker(id); };
   const listDevices = async () => (await import('./VoiceClient.js')).VoiceClient.listDevices();
 
-  return <Ctx.Provider value={{ state, roomName, join, leave, toggleMute, toggleDeafen, selectMic, selectSpeaker, listDevices, prefs,
+  return <Ctx.Provider value={{ state, roomName, join, leave, startAudio, toggleMute, toggleDeafen, selectMic, selectSpeaker, listDevices, prefs,
     incoming, outgoing, startCall, acceptCall, declineCall }}>{children}</Ctx.Provider>;
 }
 
@@ -153,6 +161,7 @@ export function VoiceDock() {
     </div>
     <div className="voice-dock-avatars">{s.participants.slice(0, 6).map(p => <span key={p.identity} className={`dock-av ${p.speaking ? 'speaking' : ''}`} title={nameOf(p, n)}><Avatar user={userOf(p, n)} size={24} /></span>)}</div>
     <div className="voice-controls">
+      {s.audioBlocked && <button className="voice-control sound-blocked" onClick={v.startAudio} aria-label="Turn on voice sound" title="Your browser paused voice sound. Click to turn it on."><Volume2 size={16} /> <span>Turn on sound</span></button>}
       <button className={`voice-control ${s.selfMuted ? 'off' : ''}`} onClick={v.toggleMute} disabled={!!s.micError} aria-pressed={s.selfMuted} aria-label={s.selfMuted ? 'Unmute' : 'Mute'}>{s.muted ? <MicOff size={16} /> : <Mic size={16} />}</button>
       <button className={`voice-control ${s.deafened ? 'off' : ''}`} onClick={v.toggleDeafen} aria-pressed={s.deafened} aria-label={s.deafened ? 'Undeafen' : 'Deafen'}>{s.deafened ? <HeadphoneOff size={16} /> : <Headphones size={16} />}</button>
       <button className="voice-control leave" onClick={v.leave} aria-label="Leave voice"><PhoneOff size={16} /></button>

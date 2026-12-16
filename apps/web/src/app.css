@@ -175,6 +175,7 @@ a.primary-btn,a.secondary-btn{text-decoration:none}
 .voice-dock .voice-controls{display:flex;gap:6px;margin:0}
 .voice-dock .voice-control{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);display:grid;place-items:center}
 .voice-dock .voice-control.off{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,transparent)}.voice-dock .voice-control.leave{background:var(--bad);color:#fff;border-color:var(--bad)}
+.voice-dock .voice-control.sound-blocked{width:auto;padding:0 10px;display:flex;gap:6px;background:var(--accent);color:#111;border-color:var(--accent);font-weight:700;font-size:12px;animation:call-pulse 1.4s infinite}
 .warn-ico{color:var(--warn)}
 @media(max-width:850px){.voice-dock{left:16px}}
 @media(max-width:560px){.voice-dock-avatars{display:none}.toasts{bottom:84px}}

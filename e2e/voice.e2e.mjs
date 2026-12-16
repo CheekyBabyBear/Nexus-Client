@@ -174,6 +174,36 @@ async function main() {
   await until(async () => { const a = (await stats(pageB))[0]; await sleep(700); const b = (await stats(pageB))[0]; return b && a && b.energy > a.energy; }, 'audio after reconnect');
   log('reconnection verified');
 
+  // 7b) A dropped connection that LiveKit can't resume (laptop sleep, Wi-Fi switch). LiveKit stops our
+  // mic when the room drops, so the client must start a fresh one when it rejoins, or the others
+  // stop hearing us until the page is reloaded.
+  const hears = (p, label) => until(async () => { const a = (await stats(p))[0]; await sleep(700); const b = (await stats(p))[0]; return b && a && b.bytes > a.bytes && b.energy > a.energy; }, label, 20000);
+  await pageB.evaluate(() => window.vc.room.disconnect());
+  await until(async () => (await st(pageB)).status === 'connected' && (await st(pageB)).participants.length === 2, 'B rejoined after a dropped connection', 25000);
+  await hears(pageA, 'A hears B again after B rejoined');
+  await hears(pageB, 'B hears A after B rejoined');
+  log('mic and speakers recover after a dropped connection');
+
+  // 7c) Leave and join again in the same page (no reload): audio must flow both ways again.
+  await pageB.evaluate(() => window.vc.leave());
+  await until(async () => (await st(pageA)).participants.length === 1, 'A alone after B left');
+  await pageB.evaluate((r) => window.vc.join(r), room);
+  await until(async () => (await st(pageB)).status === 'connected' && (await st(pageB)).participants.length === 2, 'B back after leave + join');
+  await hears(pageA, 'A hears B after B rejoined without a reload');
+  await hears(pageB, 'B hears A after rejoining without a reload');
+  log('leave + join again without a reload verified');
+
+  // 7d) The browser blocks voice playback (autoplay rules): the client reports it, and startAudio()
+  // (called from the "Turn on sound" button or the next click) brings the sound back without a reload.
+  await pageB.evaluate(() => { const r = window.vc.room; r.audioEnabled = false; r.emit('audioPlaybackChanged', false); });
+  await until(async () => (await st(pageB)).audioBlocked === true, 'B told that sound is blocked');
+  await pageB.evaluate(() => window.vc.startAudio());
+  await until(async () => (await st(pageB)).audioBlocked === false, 'B sound turned back on');
+  const els = await pageB.evaluate(() => [...document.querySelectorAll('audio')].map(a => ({ paused: a.paused, muted: a.muted, id: a.dataset.identity })));
+  assert.ok(els.filter(a => a.id).length === 1 && els.filter(a => a.id).every(a => !a.paused && !a.muted), 'B audio elements playing: ' + JSON.stringify(els));
+  await hears(pageB, 'B hears A after turning sound back on');
+  log('blocked sound recovers with one click');
+
   // 8) Moderation: the owner server-mutes B; B (a member) cannot mute the owner.
   await assert.rejects(api('POST', `/api/voice/rooms/${room}/mute`, { userId: A.user.id }, B.accessToken), /403/);
   await api('POST', `/api/voice/rooms/${room}/mute`, { userId: B.user.id }, A.accessToken);
