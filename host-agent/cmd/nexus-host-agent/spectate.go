@@ -44,8 +44,10 @@ func newStreamerAPI(cfg *config.Config, user string) *streamerAPI {
 	if hdr == "" {
 		hdr = "X-Forwarded-User"
 	}
+	// No client-wide timeout: pairing streams its answer for as long as Apollo takes. Every caller
+	// passes a context with a deadline instead.
 	return &streamerAPI{base: strings.TrimRight(cfg.Streamer.URL, "/") + strings.TrimRight(cfg.Streamer.PathPrefix, "/"), user: user, hdr: hdr,
-		http: &http.Client{Timeout: 10 * time.Second}}
+		http: &http.Client{}}
 }
 
 // call sends a request and returns a reader over the answer's JSON lines (the streamer streams
@@ -201,12 +203,26 @@ func spectateSetup(cfgPath string, out io.Writer) error {
 		if err := readLine(r, &first); err != nil || first["Pin"] == "" {
 			return fmt.Errorf("the streamer did not return a pairing PIN (%v)", err)
 		}
-		if err := sun.SubmitPin(ctx, first["Pin"], SpectatorClientName); err != nil {
-			return err
+		fmt.Fprintf(out, "Pairing with Apollo (PIN %s, sent automatically)...\n", first["Pin"])
+		// The streamer may still be starting its pairing request to Apollo: retry the PIN briefly.
+		var pinErr error
+		for i := 0; i < 10; i++ {
+			if pinErr = sun.SubmitPin(ctx, first["Pin"], SpectatorClientName); pinErr == nil {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		if pinErr != nil {
+			return pinErr
 		}
 		var second json.RawMessage
-		if err := readLine(r, &second); err != nil || !strings.Contains(string(second), "Paired") {
-			return fmt.Errorf("pairing did not finish: %s", second)
+		err = readLine(r, &second)
+		if err != nil || !strings.Contains(string(second), "Paired") {
+			detail := strings.TrimSpace(string(second))
+			if detail == "" && err != nil {
+				detail = err.Error()
+			}
+			return fmt.Errorf("pairing did not finish (%s). Run the command again; if it keeps failing, open Apollo's web UI, Clients, delete %q and retry", detail, SpectatorClientName)
 		}
 		fmt.Fprintln(out, "Paired the spectator user with Apollo.")
 	}
