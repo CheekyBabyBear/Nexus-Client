@@ -54,13 +54,22 @@ export function queueService(ctx: Ctx) {
     return one<any>(c, `SELECT * FROM host_leases WHERE host_id=$1 AND state = ANY($2) FOR UPDATE`, [hostId, LIVE]);
   }
 
-  /** Access check: owner, or a live, unexpired grant with input permission. Friendship is irrelevant. */
+  /** Access check: owner, a live unexpired grant, or the PC's access level (friends / public). */
   async function access(c: pg.PoolClient | pg.Pool, host: any, userId: string) {
-    if (host.owner_id === userId) return { owner: true, canView: true, canInput: true, canController: true, canChangeFiles: true };
+    if (host.owner_id === userId) return { owner: true, via: 'owner', canView: true, canInput: true, canController: true, canChangeFiles: true };
     const g = await one<any>(c, `SELECT * FROM host_access_grants WHERE host_id=$1 AND user_id=$2 AND revoked_at IS NULL
       AND (expires_at IS NULL OR expires_at > now())`, [host.id, userId]);
-    if (!g) return null;
-    return { owner: false, canView: g.can_view, canInput: g.can_input, canController: g.can_controller, canChangeFiles: g.can_change_files !== false };
+    if (g) return { owner: false, via: 'grant', canView: g.can_view, canInput: g.can_input, canController: g.can_controller, canChangeFiles: g.can_change_files !== false };
+    // No grant: the PC's access level decides. Blocked people (either direction) never get in this way.
+    const level = host.access_level ?? 'private';
+    if (level === 'private') return null;
+    const r = await one<any>(c, `SELECT
+        EXISTS(SELECT 1 FROM blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)) AS blocked,
+        EXISTS(SELECT 1 FROM friendships WHERE user_a=LEAST($1::uuid,$2::uuid) AND user_b=GREATEST($1::uuid,$2::uuid)) AS friend`, [host.owner_id, userId]);
+    if (r.blocked) return null;
+    if (level === 'friends' && !r.friend) return null;
+    // Open access can play with keyboard, mouse and controllers, but never change files (give a grant for that).
+    return { owner: false, via: level, canView: true, canInput: true, canController: true, canChangeFiles: false };
   }
 
   function changed(hostId: string, after: After[], users: string[] = []) {
@@ -453,7 +462,7 @@ export function queueService(ctx: Ctx) {
       const waiting = await many<any>(ctx.db, `SELECT * FROM queue_entries WHERE host_id=$1 AND status='waiting' ORDER BY id`, [hostId]);
       // Who is watching the current player right now (reported by the PC's gateway).
       const watching: string[] = lease && ['active', 'grace'].includes(lease.state) ? ctx.services.watchers?.get(hostId, lease.id) ?? [] : [];
-      const users = await loadPublicUsers(ctx, [...waiting.map(w => w.user_id), ...(lease?.user_id ? [lease.user_id] : []), ...watching]);
+      const users = await loadPublicUsers(ctx, [...waiting.map(w => w.user_id), ...(lease?.user_id ? [lease.user_id] : []), ...watching, host.owner_id]);
       const stats = await one<any>(ctx.db, `SELECT count(*)::int AS n, avg(extract(epoch FROM ended_at - started_at))::float AS avg
         FROM (SELECT started_at, ended_at FROM host_leases WHERE host_id=$1 AND state='ended' AND started_at IS NOT NULL
               AND ended_at > now() - interval '30 days' ORDER BY ended_at DESC LIMIT 20) t`, [hostId]);
@@ -475,7 +484,7 @@ export function queueService(ctx: Ctx) {
         host: {
           id: host.id, name: host.name, capacity: host.capacity, online: host.agent_connected, paused: host.queue_paused,
           maintenance: host.maintenance, steamEnabled: host.steam_enabled, desktopEnabled: host.desktop_enabled,
-          allowSpectators: host.allow_spectators, spectateReady, needsAttention: isOwner ? host.needs_attention : undefined,
+          allowSpectators: host.allow_spectators, spectateReady, accessLevel: host.access_level ?? 'private', owner: users.get(host.owner_id) ?? null, needsAttention: isOwner ? host.needs_attention : undefined,
           offerTimeoutSec: offerTimeout(host), graceSec: graceSec(host), isOwner,
         },
         status: host.maintenance ? 'maintenance' : !host.agent_connected ? 'offline' : host.queue_paused ? 'paused'

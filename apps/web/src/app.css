@@ -252,3 +252,12 @@ a.primary-btn,a.secondary-btn{text-decoration:none}
 .watchers-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;color:var(--accent)}.watchers-row small{font-size:9px;color:var(--muted)}
 .watcher-avatars{display:inline-flex}.watcher-avatars>*+*{margin-left:-6px}
 .watcher-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:10px;color:var(--text)}
+/* Per-PC access level picker (Private / Friends Only / Public) */
+.access-levels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.access-level{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--muted);cursor:pointer;transition:border-color .15s,background .15s}
+.access-level strong{color:var(--text);font-size:13px}.access-level strong em{font-style:normal;font-weight:500;color:var(--muted);font-size:11px}
+.access-level small{font-size:11px;line-height:1.4}
+.access-level:hover:not(:disabled){border-color:rgba(var(--accent-rgb),.5)}
+.access-level.active{border-color:var(--accent);background:rgba(var(--accent-rgb),.1);color:var(--accent)}
+.access-level:disabled{cursor:default;opacity:.7}
+@media (max-width:700px){.access-levels{grid-template-columns:1fr}}
