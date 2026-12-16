@@ -451,7 +451,9 @@ export function queueService(ctx: Ctx) {
       if (!acc) throw notFound('host_not_found', 'Host not found');
       const lease = await one<any>(ctx.db, `SELECT * FROM host_leases WHERE host_id=$1 AND state = ANY($2)`, [hostId, LIVE]);
       const waiting = await many<any>(ctx.db, `SELECT * FROM queue_entries WHERE host_id=$1 AND status='waiting' ORDER BY id`, [hostId]);
-      const users = await loadPublicUsers(ctx, [...waiting.map(w => w.user_id), ...(lease?.user_id ? [lease.user_id] : [])]);
+      // Who is watching the current player right now (reported by the PC's gateway).
+      const watching: string[] = lease && ['active', 'grace'].includes(lease.state) ? ctx.services.watchers?.get(hostId, lease.id) ?? [] : [];
+      const users = await loadPublicUsers(ctx, [...waiting.map(w => w.user_id), ...(lease?.user_id ? [lease.user_id] : []), ...watching]);
       const stats = await one<any>(ctx.db, `SELECT count(*)::int AS n, avg(extract(epoch FROM ended_at - started_at))::float AS avg
         FROM (SELECT started_at, ended_at FROM host_leases WHERE host_id=$1 AND state='ended' AND started_at IS NOT NULL
               AND ended_at > now() - interval '30 days' ORDER BY ended_at DESC LIMIT 20) t`, [hostId]);
@@ -467,11 +469,13 @@ export function queueService(ctx: Ctx) {
       };
       const isOwner = host.owner_id === viewerId;
       const myLease = lease && lease.user_id === viewerId ? lease : null;
+      const spectateReady = !!host.agent_info?.spectate && !!host.agent_connected;
+      const canWatch = !!lease && lease.state === 'active' && !myLease && host.allow_spectators && spectateReady && lease.allow_watchers && acc.canView;
       return {
         host: {
           id: host.id, name: host.name, capacity: host.capacity, online: host.agent_connected, paused: host.queue_paused,
           maintenance: host.maintenance, steamEnabled: host.steam_enabled, desktopEnabled: host.desktop_enabled,
-          allowSpectators: host.allow_spectators, needsAttention: isOwner ? host.needs_attention : undefined,
+          allowSpectators: host.allow_spectators, spectateReady, needsAttention: isOwner ? host.needs_attention : undefined,
           offerTimeoutSec: offerTimeout(host), graceSec: graceSec(host), isOwner,
         },
         status: host.maintenance ? 'maintenance' : !host.agent_connected ? 'offline' : host.queue_paused ? 'paused'
@@ -479,6 +483,8 @@ export function queueService(ctx: Ctx) {
         activePlayer: lease && lease.state !== 'offered' ? {
           user: users.get(lease.user_id) ?? null, mode: lease.mode, state: lease.state, startedAt: lease.started_at,
           graceUntil: lease.state === 'grace' ? lease.grace_until : undefined,
+          allowWatchers: lease.allow_watchers, canWatch,
+          watchers: watching.map(u => users.get(u)).filter(Boolean),
         } : null,
         offer: lease?.state === 'offered' ? { user: users.get(lease.user_id) ?? null, expiresAt: lease.offer_expires_at, mode: lease.mode } : null,
         next: waiting[0] ? users.get(waiting[0].user_id) ?? null : null,
@@ -486,7 +492,7 @@ export function queueService(ctx: Ctx) {
         me: {
           access: acc, position: myIndex >= 0 ? myIndex + 1 : null,
           estimatedWaitMinutes: myIndex >= 0 ? estimateFor(myIndex) : null,
-          lease: myLease ? { id: myLease.id, state: myLease.state, mode: myLease.mode, offerExpiresAt: myLease.offer_expires_at, graceUntil: myLease.grace_until, permissions: myLease.permissions } : null,
+          lease: myLease ? { id: myLease.id, state: myLease.state, mode: myLease.mode, offerExpiresAt: myLease.offer_expires_at, graceUntil: myLease.grace_until, permissions: myLease.permissions, allowWatchers: myLease.allow_watchers } : null,
           cooldownUntil: cd?.until ?? null,
         },
         estimateAvailable: enoughData,

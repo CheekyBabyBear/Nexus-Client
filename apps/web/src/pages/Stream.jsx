@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MonitorPlay, Gamepad2, Monitor, Play, ExternalLink, Search, LayoutGrid, LogOut, RefreshCw, Cpu, Info } from 'lucide-react';
+import { MonitorPlay, Gamepad2, Monitor, Play, ExternalLink, Search, LayoutGrid, LogOut, RefreshCw, Cpu, Info, Eye } from 'lucide-react';
 import { get, post } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus } from '../app/store.jsx';
 import { clearLaunch, usePendingLaunch } from '../app/figure.js';
 import { PRESETS, detectStreamSupport, savedPreset, savePreset, streamSettings } from '../stream/quality.js';
-import { Button, Confirm, Countdown, Empty, Spinner } from '../components/ui.jsx';
+import { Avatar, Button, Confirm, Countdown, Empty, Spinner, Toggle } from '../components/ui.jsx';
 
 const LIVE = ['starting', 'active', 'grace'];
 
@@ -79,10 +79,30 @@ function Session({ h }) {
       </div>}
       <Button kind="secondary" onClick={() => setConfirm(true)}><LogOut size={13} /> End session</Button>
     </div>
+    {h.host.allowSpectators && <Watchers h={h} />}
     {lease.mode === 'steam' && lease.state === 'active' && <Library h={h} />}
     <div className="bottom-info"><div className="info-icon"><Info size={17} /></div><div><strong>Tips</strong><p>Use Eco on Chromebooks and weak Wi-Fi. Some games block remote play or virtual controllers because of anti-cheat; that's up to each game. Closing the stream tab keeps your turn while the PC still sees you connected.</p></div></div>
     {confirm && <Confirm title="End your session?" danger confirmLabel="End session" onClose={() => setConfirm(false)} onConfirm={async () => { await post(`/api/hosts/${h.host.id}/session/end`); await n.loadHosts(); n.toast('Session ended', 'good'); }}>The game is closed and the PC goes to the next person in line.</Confirm>}
   </>;
+}
+
+// The player sees who is watching and can turn watching off for their turn.
+function Watchers({ h }) {
+  const n = useNexus();
+  const lease = h.me.lease;
+  const [busy, setBusy] = useState(false);
+  const watchers = h.activePlayer?.watchers ?? [];
+  const set = async (allow) => {
+    setBusy(true);
+    try { await post(`/api/hosts/${h.host.id}/session/watchers`, { leaseId: lease.id, allow }); await n.loadHosts(); n.toast(allow ? 'People can watch your stream' : 'Watching is off. Anyone watching was disconnected.', 'good'); }
+    catch (e) { n.toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  return <div className="panel-card">
+    <div className="panel-title"><div><h3><Eye size={15} /> Watching</h3><p>{lease.allowWatchers === false ? 'Nobody can watch this session.' : watchers.length ? `${watchers.length} watching` : 'Nobody is watching right now.'}</p></div></div>
+    {watchers.length > 0 && <div className="watchers-row">{watchers.map(u => <span key={u.id} className="watcher-chip"><Avatar user={u} size={20} /> {u.displayName}</span>)}</div>}
+    <Toggle label="Let people watch my stream" hint={h.host.spectateReady ? 'People with access to this PC can watch, view only. They can never control it.' : 'This PC is not set up for watching yet.'}
+      checked={lease.allowWatchers !== false} disabled={busy} onChange={set} />
+  </div>;
 }
 
 function Library({ h }) {

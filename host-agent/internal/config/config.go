@@ -30,6 +30,9 @@ type Streamer struct {
 	// Username injected in the forwarded-user header (configure web_server.forwarded_header in moonlight-web-stream).
 	ForwardedUser   string `json:"forwardedUser"`
 	ForwardedHeader string `json:"forwardedHeader"`
+	// Username the gateway injects for spectators. The streamer pairs it with Apollo as a separate,
+	// view-only client ("nexus-host-agent spectate setup"), so a spectator can never send input.
+	SpectatorUser string `json:"spectatorUser,omitempty"`
 	// Page the browser lands on after the ticket is accepted (relative to PathPrefix).
 	LandingPath string `json:"landingPath"`
 	// Optional: the agent starts and supervises the streamer process itself, and restarts it after
@@ -37,6 +40,14 @@ type Streamer struct {
 	Exe     string   `json:"exe,omitempty"`
 	Args    []string `json:"args,omitempty"`
 	WorkDir string   `json:"workDir,omitempty"`
+}
+
+// Spectator returns the streamer user for spectators (default "nexus-spectator").
+func (s Streamer) Spectator() string {
+	if s.SpectatorUser != "" {
+		return s.SpectatorUser
+	}
+	return "nexus-spectator"
 }
 
 type Gateway struct {

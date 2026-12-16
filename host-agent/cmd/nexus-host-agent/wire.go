@@ -52,12 +52,14 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 		}
 	})
 
+	sm := &spectateModule{a: a, cfg: cfg}
 	var gw session.Gateway = &session.NopGateway{}
 	var realGw *gateway.Gateway
 	if gatewayConfigured(cfg) {
 		g, err := gateway.New(gateway.Options{
 			HostID: cfg.HostID, TicketKey: getKey, Upstream: cfg.Streamer.URL, PathPrefix: cfg.Streamer.PathPrefix,
 			LandingPath: cfg.Streamer.LandingPath, ForwardedHeader: cfg.Streamer.ForwardedHeader, ForwardedUser: cfg.Streamer.ForwardedUser,
+			SpectatorUser: cfg.Streamer.Spectator(), SpectateReady: sm.ready.Load,
 			SecureCookie: true,
 		})
 		if err != nil {
@@ -95,6 +97,7 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 		if err != nil {
 			return nil, err
 		}
+		sm.sun = sun
 		real := &stream.Real{Sunshine: sun, StreamerURL: cfg.Streamer.URL}
 		if cfg.Streamer.Exe != "" {
 			sup := &stream.Supervisor{Exe: cfg.Streamer.Exe, Args: cfg.Streamer.Args, WorkDir: cfg.Streamer.WorkDir}
@@ -120,6 +123,7 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 		if realGw != nil {
 			i.GatewayURL = strings.TrimRight(cfg.Gateway.PublicURL, "/")
 		}
+		i.Spectate = sm.ready.Load()
 		return i
 	}
 	a.client = control.New(cfg, version, info, h)
@@ -129,6 +133,12 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 		h.modules = append(h.modules, mod)
 		h.onConn = append(h.onConn, onConn)
 	}
+	// Spectators: readiness, who is watching, and the watching switches.
+	sm.gw = realGw
+	h.modules = append(h.modules, sm.handle)
+	h.onConn = append(h.onConn, sm.onConn)
+	go sm.loop(ctx)
+
 	// The launcher module goes first: it only looks at session.mode and lets Steam handle it too.
 	lm := newLauncherModule(ctx, a)
 	h.modules = append([]func(control.Command) bool{lm.handle}, h.modules...)

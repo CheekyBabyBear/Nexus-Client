@@ -137,7 +137,7 @@ function GrantModal({ hostId, existing, edit, onClose }) {
     {!user ? (friends.length === 0 ? <Empty title="No friends to add">You can only give access to friends.</Empty> :
       friends.map(f => <button className="person-row person-pick" key={f.id} onClick={() => setUser(f)}><Avatar user={f} /><div className="grow"><strong>{f.displayName}</strong><small>@{f.username}</small></div></button>)) : <>
       <div className="person-row"><Avatar user={user} /><div className="grow"><strong>{user.displayName}</strong></div>{!edit && <button className="text-btn" onClick={() => setUser(null)}>Change</button>}</div>
-      <Toggle label="Keyboard and mouse" hint="Off means view-only, which can't take a turn (spectators are disabled)" checked={perm.canInput} onChange={v => setPerm(p => ({ ...p, canInput: v }))} />
+      <Toggle label="Keyboard and mouse" hint="Off means view-only: they can't take a turn, but can watch when you allow watching" checked={perm.canInput} onChange={v => setPerm(p => ({ ...p, canInput: v }))} />
       <Toggle label="Controllers" checked={perm.canController} onChange={v => setPerm(p => ({ ...p, canController: v }))} />
       <Toggle label="Create, edit and delete files" hint="Off means they can open and run files but can't change them. Your Desktop, Documents, Downloads, Pictures, Music and Videos are locked during their turn. Game saves in Documents\My Games still work. If you set up the NEXUS Guest account, they play on that instead of your account." checked={perm.canChangeFiles} onChange={v => setPerm(p => ({ ...p, canChangeFiles: v }))} />
       <Field label="Access ends (optional)"><input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)} min={new Date(Date.now() + 60000).toISOString().slice(0, 16)} /></Field>
@@ -215,7 +215,7 @@ function LauncherTab({ hostId, online }) {
 
 function HostSettings({ s, onSaved }) {
   const n = useNexus();
-  const [f, setF] = useState({ name: s.host.name, steamEnabled: s.host.steamEnabled, desktopEnabled: s.host.desktopEnabled, offerTimeoutSec: s.host.offerTimeoutSec, graceSec: s.host.graceSec });
+  const [f, setF] = useState({ name: s.host.name, steamEnabled: s.host.steamEnabled, desktopEnabled: s.host.desktopEnabled, offerTimeoutSec: s.host.offerTimeoutSec, graceSec: s.host.graceSec, allowSpectators: !!s.host.allowSpectators });
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const save = async (e) => {
@@ -234,7 +234,11 @@ function HostSettings({ s, onSaved }) {
       <Field label="Time to accept a turn (seconds)"><input type="number" min={15} max={600} value={f.offerTimeoutSec} onChange={e => setF({ ...f, offerTimeoutSec: e.target.value })} /></Field>
       <Field label="Reconnect grace period (seconds)"><input type="number" min={10} max={900} value={f.graceSec} onChange={e => setF({ ...f, graceSec: e.target.value })} /></Field>
     </div>
-    <p className="muted small">One player at a time is always enforced, and spectators are off.</p>
+    <Toggle label="Let people watch" hint={s.host.spectateReady
+      ? 'People with access can watch whoever is playing, view only. Each player can still turn it off for their own turn.'
+      : 'This PC needs a one-time setup first (Apollo only): on the PC, run "nexus-host-agent spectate setup" as administrator.'}
+      checked={f.allowSpectators} onChange={v => setF({ ...f, allowSpectators: v })} />
+    <p className="muted small">One player at a time is always enforced. Spectators can only watch: Apollo ignores their keyboard, mouse and controllers.</p>
     <div className="modal-actions"><Button kind="secondary" type="button" onClick={() => setConfirm(true)}><Trash2 size={13} /> Delete PC</Button><Button busy={busy} type="submit">Save</Button></div>
     {confirm && <Confirm title={`Delete ${s.host.name}?`} danger confirmLabel="Delete" onClose={() => setConfirm(false)} onConfirm={async () => { await del(`/api/hosts/${s.host.id}`); await n.loadHosts(); location.hash = '#/pcs'; }}>The queue, access list and history are removed and the agent is unpaired. This cannot be undone.</Confirm>}
   </form>;

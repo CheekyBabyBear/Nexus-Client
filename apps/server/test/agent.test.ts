@@ -264,6 +264,60 @@ describe('stream tickets', () => {
     expect(await agent.next('session.resume')).toMatchObject({ leaseId });
     agent.ws.close();
   });
+
+  it('lets others with access watch the current player, view only, when the owner and the player allow it', async () => {
+    const { owner, host, A, B, agent, leaseId, start, streamKey } = await playing();
+    const stranger = await register(env.base);
+    const watch = (c: Client) => c.req('POST', `/api/hosts/${host.id}/watch/ticket`, { preset: 'eco' });
+    agent.send({ type: 'session.started', leaseId: start.leaseId, ok: true });
+    agent.send({ type: 'status', info: { gatewayUrl: 'https://pc.example.net' } });
+    await sleep(100);
+    expect((await watch(B)).body.error).toBe('spectators_disabled'); // off by default
+    expect((await owner.req('PATCH', `/api/hosts/${host.id}`, { allowSpectators: true })).status).toBe(200);
+    expect((await watch(B)).body.error).toBe('spectate_unavailable'); // the PC has no view-only pairing yet
+    let st = (await B.req('GET', `/api/hosts/${host.id}`)).body;
+    expect(st.host).toMatchObject({ allowSpectators: true, spectateReady: false });
+    expect(st.activePlayer.canWatch).toBe(false);
+    agent.send({ type: 'status', info: { spectate: true } });
+    await sleep(100);
+    st = (await B.req('GET', `/api/hosts/${host.id}`)).body;
+    expect(st.activePlayer).toMatchObject({ canWatch: true, allowWatchers: true, watchers: [] });
+    expect((await A.req('GET', `/api/hosts/${host.id}`)).body.activePlayer.canWatch).toBe(false); // not your own session
+    expect((await watch(stranger)).status).toBe(404);
+    expect((await watch(A)).body.error).toBe('own_session');
+    // Someone with access, and the owner, can watch. The ticket is a view-only watch ticket for this lease.
+    for (const c of [B, owner]) {
+      const r = await watch(c);
+      expect(r.status).toBe(200);
+      const v = verifyTicket(decodeURIComponent(r.body.connectUrl.split('t=')[1]), streamKey);
+      expect(v.ok).toBe(true);
+      expect(v.claims).toMatchObject({ host: host.id, lease: leaseId, user: c.id, role: 'watch', perms: { view: true, input: false, controller: false } });
+    }
+    expect((await env.db.query(`SELECT count(*)::int n FROM stream_tickets WHERE lease_id=$1 AND kind='watch'`, [leaseId])).rows[0].n).toBe(2);
+    // A watch ticket never renews the player's lease.
+    const before = (await env.db.query('SELECT expires_at FROM host_leases WHERE id=$1', [leaseId])).rows[0].expires_at;
+    await watch(B);
+    expect((await env.db.query('SELECT expires_at FROM host_leases WHERE id=$1', [leaseId])).rows[0].expires_at).toEqual(before);
+    // The PC reports who is watching; the player sees them.
+    agent.send({ type: 'spectators.update', leaseId, users: [B.id, B.id] });
+    await sleep(100);
+    const mine = (await A.req('GET', `/api/hosts/${host.id}`)).body;
+    expect(mine.activePlayer.watchers.map((u: any) => u.id)).toEqual([B.id]);
+    expect(mine.me.lease.allowWatchers).toBe(true);
+    // Only the player can turn watching off; doing so tells the PC to drop watchers.
+    expect((await B.req('POST', `/api/hosts/${host.id}/session/watchers`, { leaseId, allow: false })).status).toBe(403);
+    expect((await A.req('POST', `/api/hosts/${host.id}/session/watchers`, { leaseId, allow: false })).body.allowWatchers).toBe(false);
+    expect(await agent.next('spectators.set')).toMatchObject({ leaseId, allowed: false });
+    expect((await watch(B)).body.error).toBe('watching_off');
+    expect((await B.req('GET', `/api/hosts/${host.id}`)).body.activePlayer).toMatchObject({ canWatch: false, watchers: [] });
+    await A.req('POST', `/api/hosts/${host.id}/session/watchers`, { leaseId, allow: true });
+    expect((await watch(B)).status).toBe(200);
+    // The owner turning spectators off drops everyone watching.
+    await owner.req('PATCH', `/api/hosts/${host.id}`, { allowSpectators: false });
+    expect(await agent.next('spectators.drop')).toBeTruthy();
+    expect((await watch(B)).body.error).toBe('spectators_disabled');
+    agent.ws.close();
+  });
 });
 
 describe('steam mode', () => {
