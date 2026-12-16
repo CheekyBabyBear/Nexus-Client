@@ -67,8 +67,9 @@ export const patch = (p, b, o) => api('PATCH', p, b, o);
 export const put = (p, b, o) => api('PUT', p, b, o);
 export const del = (p, b, o) => api('DELETE', p, b, o);
 
-export async function signIn(login, password) {
-  const r = await post('/api/auth/login', { login, password });
+/** remember=true keeps the sign-in cookie for 30 days so the site signs in by itself next visit. */
+export async function signIn(login, password, remember = true) {
+  const r = await post('/api/auth/login', { login, password, remember });
   accessToken = r.accessToken;
   emit({ signedIn: true });
   return r;
