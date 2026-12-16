@@ -26,9 +26,8 @@ export async function steamRoutes(app: FastifyInstance, ctx: Ctx) {
     const host = await one<any>(ctx.db, 'SELECT * FROM hosts WHERE id=$1', [hostId]);
     if (!host) throw notFound();
     if (host.owner_id === userId) return host;
-    const g = await one<any>(ctx.db, `SELECT 1 FROM host_access_grants WHERE host_id=$1 AND user_id=$2 AND revoked_at IS NULL
-      AND (expires_at IS NULL OR expires_at > now())`, [hostId, userId]);
-    if (!g) throw notFound(); // hide hosts you can't use
+    // Same rule as the queue: a grant, or the PC's Friends Only / Public level.
+    if (!(await ctx.services.queue.access(ctx.db, host, userId))) throw notFound(); // hide hosts you can't use
     return host;
   }
   async function holderLease(hostId: string, userId: string, leaseId: string) {

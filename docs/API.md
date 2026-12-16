@@ -96,11 +96,11 @@ Base URL: the NEXUS domain (`https://nexus.example.com`). All bodies are JSON un
 
 | Method | Path | Who | Notes |
 | --- | --- | --- | --- |
-| GET / POST | `/api/hosts` | any | Hosts you own or were granted. |
-| GET / PATCH / DELETE | `/api/hosts/:id` | owner (GET: anyone with access) | Settings: `name`, `steamEnabled`, `desktopEnabled`, `offerTimeoutSec` (15–600), `graceSec` (10–900). Spectators are off by default. |
+| GET / POST | `/api/hosts` | any | Hosts you own, were granted, Friends Only hosts of your friends, and Public hosts (never across a block). |
+| GET / PATCH / DELETE | `/api/hosts/:id` | owner (GET: anyone with access) | Settings: `name`, `steamEnabled`, `desktopEnabled`, `offerTimeoutSec` (15–600), `graceSec` (10–900), `accessLevel` (`private` default: only granted people; `friends`: every friend; `public`: any signed-in user). Level access plays with input and controllers but `canChangeFiles: false`; an explicit grant wins over the level. Lowering the level, unfriending or blocking removes anyone who lost access from the queue and ends their turn. Spectators are off by default. |
 | POST | `/api/hosts/:id/pairing` | owner | Returns a one-time code (10 minutes). A new code replaces the old one. |
 | GET / DELETE | `/api/hosts/:id/devices[/:deviceId]` | owner | Unpairing disconnects the agent at once. |
-| GET / POST / DELETE | `/api/hosts/:id/access[/:userId]` | owner | Explicit grants: `{ userId, canView, canInput, canController, canChangeFiles, expiresAt? }`. POSTing again for the same user replaces the grant; if they're playing, a `canChangeFiles` change applies to the running turn at once. **Friendship never grants access.** |
+| GET / POST / DELETE | `/api/hosts/:id/access[/:userId]` | owner | Explicit grants: `{ userId, canView, canInput, canController, canChangeFiles, expiresAt? }`. POSTing again for the same user replaces the grant; if they're playing, a `canChangeFiles` change applies to the running turn at once. Friendship alone grants nothing while the PC is `private`. |
 | GET | `/api/hosts/:id/queue` | access | Queue, current lease, your position. |
 | POST | `/api/hosts/:id/queue` | access | Join (FIFO). A rejoin cooldown applies after you decline or let an offer expire. |
 | DELETE | `/api/hosts/:id/queue/me` | | Leave. |

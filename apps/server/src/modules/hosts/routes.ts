@@ -38,6 +38,16 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!acc.owner) throw forbidden('not_host_owner', 'Only the host owner can do that');
     return host;
   }
+  /** After access narrows (level lowered, unfriended): anyone queued or playing without access is removed. */
+  async function dropWithoutAccess(hostId: string) {
+    const host = await one<any>(ctx.db, 'SELECT * FROM hosts WHERE id=$1', [hostId]);
+    if (!host) return;
+    const users = await many<any>(ctx.db, `SELECT user_id FROM queue_entries WHERE host_id=$1 AND status IN ('waiting','offered')
+      UNION SELECT user_id FROM host_leases WHERE host_id=$1 AND state IN ('offered','starting','active','grace')`, [hostId]);
+    for (const u of users) {
+      if (u.user_id && !(await q.access(ctx.db, host, u.user_id))) await q.removeUser(hostId, u.user_id, 'access_revoked');
+    }
+  }
   ctx.services.hostVisibleTo = async (hostId: string, userId: string) => { try { await hostFor(hostId, userId); return true; } catch { return false; } };
   ctx.services.hostOwnerCheck = ownerOf;
 
@@ -53,8 +63,13 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.get('/api/hosts', { preHandler: requireAuth }, async (req) => {
+    // Own PCs, PCs shared directly, Friends Only PCs of friends, and Public PCs (never across a block).
     const rows = await many<any>(ctx.db, `SELECT h.id FROM hosts h WHERE h.owner_id=$1 OR EXISTS (SELECT 1 FROM host_access_grants g
-      WHERE g.host_id=h.id AND g.user_id=$1 AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > now())) ORDER BY h.created_at`, [req.user!.id]);
+      WHERE g.host_id=h.id AND g.user_id=$1 AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > now()))
+      OR (h.access_level <> 'private'
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id=h.owner_id AND b.blocked_id=$1) OR (b.blocker_id=$1 AND b.blocked_id=h.owner_id))
+        AND (h.access_level = 'public' OR EXISTS (SELECT 1 FROM friendships f WHERE f.user_a=LEAST(h.owner_id,$1::uuid) AND f.user_b=GREATEST(h.owner_id,$1::uuid))))
+      ORDER BY (h.owner_id=$1) DESC, h.created_at LIMIT 200`, [req.user!.id]);
     return { hosts: await Promise.all(rows.map(r => q.state(r.id, req.user!.id))) };
   });
 
@@ -68,15 +83,23 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
     const b = parse(z.object({
       name: z.string().trim().min(1).max(50).optional(), steamEnabled: z.boolean().optional(), desktopEnabled: z.boolean().optional(),
       offerTimeoutSec: z.number().int().min(15).max(600).nullable().optional(), graceSec: z.number().int().min(10).max(900).nullable().optional(),
-      allowSpectators: z.boolean().optional(),
+      allowSpectators: z.boolean().optional(), accessLevel: z.enum(['private', 'friends', 'public']).optional(),
     }).strict(), req.body);
-    await ownerOf(id, req.user!.id);
+    const before = await ownerOf(id, req.user!.id);
     await q.withHost(id, async (c) => {
       await c.query(`UPDATE hosts SET name=coalesce($2,name), steam_enabled=coalesce($3,steam_enabled), desktop_enabled=coalesce($4,desktop_enabled),
         offer_timeout_sec = CASE WHEN $5 THEN $6 ELSE offer_timeout_sec END, grace_sec = CASE WHEN $7 THEN $8 ELSE grace_sec END WHERE id=$1`,
       [id, b.name ?? null, b.steamEnabled ?? null, b.desktopEnabled ?? null, b.offerTimeoutSec !== undefined, b.offerTimeoutSec ?? null, b.graceSec !== undefined, b.graceSec ?? null]);
       if (b.allowSpectators !== undefined) await c.query('UPDATE hosts SET allow_spectators=$2 WHERE id=$1', [id, b.allowSpectators]);
+      if (b.accessLevel !== undefined) await c.query('UPDATE hosts SET access_level=$2 WHERE id=$1', [id, b.accessLevel]);
     });
+    if (b.accessLevel !== undefined && b.accessLevel !== before.access_level) {
+      await audit(ctx.db, req.user!.id, 'host.access_level', req.ip, { hostId: id, from: before.access_level, to: b.accessLevel });
+      await dropWithoutAccess(id);
+      // Friends' PC lists change right away; everyone else picks it up on their next refresh.
+      const friendIds: string[] = (await many<any>(ctx.db, `SELECT CASE WHEN user_a=$1 THEN user_b ELSE user_a END AS id FROM friendships WHERE user_a=$1 OR user_b=$1`, [req.user!.id])).map(r => r.id);
+      if (friendIds.length) ctx.hub.toUsers(friendIds, { type: 'queue.changed', hostId: id });
+    }
     // Watching turned off: anyone watching right now is disconnected at once.
     if (b.allowSpectators === false) ctx.services.agentBus?.send(id, { type: 'spectators.drop' });
     ctx.hub.toTopic(`host:${id}`, { type: 'queue.changed', hostId: id });
@@ -298,7 +321,15 @@ export async function hostsRoutes(app: FastifyInstance, ctx: Ctx) {
       await ctx.db.query(`UPDATE host_access_grants SET revoked_at=now() WHERE host_id=$1 AND user_id IN ($2,$3) AND revoked_at IS NULL`, [h.id, a, b]);
       await q.removeUser(h.id, a, 'access_revoked'); await q.removeUser(h.id, b, 'access_revoked');
     }
+    // Friends Only / Public PCs of either person: the block alone takes access away.
+    await dropFromOpenHosts(a, b);
   };
+  const prevUnfriended = ctx.services.onUnfriended;
+  ctx.services.onUnfriended = async (a: string, b: string) => { await prevUnfriended?.(a, b); await dropFromOpenHosts(a, b); };
+  async function dropFromOpenHosts(a: string, b: string) {
+    const open = await many<any>(ctx.db, `SELECT id FROM hosts WHERE owner_id IN ($1,$2) AND access_level <> 'private'`, [a, b]);
+    for (const h of open) await dropWithoutAccess(h.id);
+  }
 
   // Sweeper for offer expiry, heartbeat loss, grace periods and stuck teardowns.
   let running = false;
