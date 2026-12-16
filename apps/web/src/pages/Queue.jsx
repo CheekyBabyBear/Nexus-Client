@@ -21,7 +21,7 @@ export default function Queue({ hostId }) {
     {n.hosts.length === 0 ? <div className="panel-card"><Empty icon={Server} title="No PCs shared with you">Ask a friend who owns a PC to give you access, or add yours in <a href="#/pcs">My PCs</a>.</Empty></div> :
       <div className="queue-layout">
         <aside className="panel-card host-list" aria-label="PCs">{n.hosts.map(h => <a key={h.host.id} href={`#/queue/${h.host.id}`} className={`group-item ${h.host.id === sel ? 'selected' : ''}`}>
-          <span className="avatar group-avatar"><Monitor size={14} /></span><div><strong>{h.host.name}</strong><small>{hostStatusText(h)}{h.waiting.length ? ` · ${h.waiting.length} waiting` : ''}</small></div>
+          <span className="avatar group-avatar"><Monitor size={14} /></span><div><strong>{h.host.name}</strong><small>{h.host.isOwner ? '' : `${hostSource(h)} · `}{hostStatusText(h)}{h.waiting.length ? ` · ${h.waiting.length} waiting` : ''}</small></div>
           {h.me?.lease?.state === 'offered' && <span className="unread">!</span>}
         </a>)}</aside>
         {sel && <HostQueue key={sel} hostId={sel} />}
@@ -182,4 +182,13 @@ function HostInviteModal({ host, onClose }) {
     {n.friends.friends.length === 0 ? <Empty title="No friends yet" /> : n.friends.friends.map(f => <div className="person-row" key={f.id}><Avatar user={f} presence={f.presence} /><div className="grow"><strong>{f.displayName}</strong></div>
       {sent.has(f.id) ? <span className="chip">Invited</span> : <Button kind="secondary" onClick={() => invite(f)}>Invite</Button>}</div>)}
   </Modal>;
+}
+
+/** Where a PC in your list comes from: yours, shared with you, a friend's open PC, or a public PC. */
+export function hostSource(h) {
+  if (h.host.isOwner) return 'Your PC';
+  const who = h.host.owner?.displayName;
+  if (h.me?.access?.via === 'public') return who ? `Public · ${who}` : 'Public PC';
+  if (h.me?.access?.via === 'friends') return who ? `${who}'s PC · all friends` : 'Open to friends';
+  return who ? `Shared by ${who}` : 'Shared with you';
 }

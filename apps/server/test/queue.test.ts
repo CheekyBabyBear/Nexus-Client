@@ -100,6 +100,64 @@ describe('host access', () => {
   });
 });
 
+describe('per-PC access levels', () => {
+  it('defaults to Private; Friends Only lets every friend play (no file changes) and unfriending removes them', async () => {
+    const owner = await register(env.base);
+    const friend = await register(env.base);
+    const stranger = await register(env.base);
+    await befriend(owner, friend);
+    const host = (await owner.req('POST', '/api/hosts', { name: 'PC' })).body.host;
+    await agentOnline(host.id, true);
+    expect(host.accessLevel).toBe('private');
+    expect((await friend.req('GET', `/api/hosts/${host.id}`)).status).toBe(404);
+    // Only the owner can change it.
+    expect((await friend.req('PATCH', `/api/hosts/${host.id}`, { accessLevel: 'public' })).status).toBe(404);
+    expect((await owner.req('PATCH', `/api/hosts/${host.id}`, { accessLevel: 'everyone' })).status).toBe(400);
+    expect((await owner.req('PATCH', `/api/hosts/${host.id}`, { accessLevel: 'friends' })).body.host.accessLevel).toBe('friends');
+    const seen = (await friend.req('GET', '/api/hosts')).body.hosts;
+    expect(seen.map((h: any) => h.host.id)).toEqual([host.id]);
+    expect(seen[0].me.access).toMatchObject({ via: 'friends', canInput: true, canChangeFiles: false });
+    expect(seen[0].host.owner.id).toBe(owner.id);
+    expect((await stranger.req('GET', `/api/hosts/${host.id}`)).status).toBe(404);
+    expect((await stranger.req('GET', '/api/hosts')).body.hosts.map((h: any) => h.host.id)).not.toContain(host.id);
+    expect((await friend.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'steam' })).status).toBe(200);
+    expect((await owner.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'steam' })).status).toBe(200);
+    // An explicit grant wins over the level (here: view only).
+    await owner.req('POST', `/api/hosts/${host.id}/access`, { userId: friend.id, canInput: false });
+    expect((await friend.req('GET', `/api/hosts/${host.id}`)).body.me.access).toMatchObject({ via: 'grant', canInput: false });
+    await owner.req('DELETE', `/api/hosts/${host.id}/access/${friend.id}`);
+    expect((await friend.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'steam' })).status).toBe(200);
+    expect((await state(owner, host.id)).waiting.map((w: any) => w.user.id)).toContain(friend.id);
+    await owner.req('DELETE', `/api/friends/${friend.id}`);
+    expect((await state(owner, host.id)).waiting.map((w: any) => w.user.id)).not.toContain(friend.id);
+    expect((await friend.req('GET', `/api/hosts/${host.id}`)).status).toBe(404);
+  });
+
+  it('Public lets anyone play except blocked people; going back to Private removes them from the queue', async () => {
+    const owner = await register(env.base);
+    const anyone = await register(env.base);
+    const blocked = await register(env.base);
+    await owner.req('POST', '/api/blocks', { userId: blocked.id });
+    const host = (await owner.req('POST', '/api/hosts', { name: 'Open PC' })).body.host;
+    await agentOnline(host.id, true);
+    try {
+      await owner.req('PATCH', `/api/hosts/${host.id}`, { accessLevel: 'public' });
+      expect((await anyone.req('GET', '/api/hosts')).body.hosts.map((h: any) => h.host.id)).toContain(host.id);
+      expect((await anyone.req('GET', `/api/hosts/${host.id}`)).body.me.access).toMatchObject({ via: 'public', canChangeFiles: false });
+      expect((await blocked.req('GET', `/api/hosts/${host.id}`)).status).toBe(404);
+      expect((await blocked.req('GET', '/api/hosts')).body.hosts.map((h: any) => h.host.id)).not.toContain(host.id);
+      expect((await owner.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'steam' })).status).toBe(200);
+      expect((await anyone.req('POST', `/api/hosts/${host.id}/queue`, { mode: 'steam' })).status).toBe(200);
+      await owner.req('PATCH', `/api/hosts/${host.id}`, { accessLevel: 'private' });
+      expect((await state(owner, host.id)).waiting.map((w: any) => w.user.id)).not.toContain(anyone.id);
+      expect((await anyone.req('GET', `/api/hosts/${host.id}`)).status).toBe(404);
+    } finally {
+      // Other tests count the PCs a user can see; never leave a public PC behind.
+      await owner.req('PATCH', `/api/hosts/${host.id}`, { accessLevel: 'private' });
+    }
+  });
+});
+
 describe('single-player queue', () => {
   it('runs the full A → B handover with B queued, unable to start, then offered and accepted', async () => {
     const { host, friends: [A, B, C] } = await setup(3);

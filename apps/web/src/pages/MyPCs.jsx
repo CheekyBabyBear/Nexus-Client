@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Server, Plus, KeyRound, Monitor, Trash2, ShieldCheck, Copy, UserPlus, History, Settings2, Unplug, Cpu, LayoutGrid, RefreshCw, ArrowUp, ArrowDown, X, Check } from 'lucide-react';
+import { Server, Plus, KeyRound, Monitor, Trash2, ShieldCheck, Copy, UserPlus, Lock, Users, Globe, History, Settings2, Unplug, Cpu, LayoutGrid, RefreshCw, ArrowUp, ArrowDown, X, Check } from 'lucide-react';
 import { del, get, patch, post, put } from '../api/client.js';
 import { realtime } from '../api/realtime.js';
 import { useNexus, THEMES } from '../app/store.jsx';
@@ -11,7 +11,7 @@ export default function MyPCs({ hostId }) {
   const [create, setCreate] = useState(false);
   const sel = hostId ?? owned[0]?.host.id;
   return <section className="content subpage">
-    <div className="subpage-heading"><div className="eyebrow"><Server size={13} /> YOUR HARDWARE</div><h1>My <span>PCs.</span></h1><p>Pair your Windows gaming PC, choose who may play on it, and control the queue. Friends never get access unless you grant it here.</p></div>
+    <div className="subpage-heading"><div className="eyebrow"><Server size={13} /> YOUR HARDWARE</div><h1>My <span>PCs.</span></h1><p>Pair your Windows gaming PC, choose who may play on it, and control the queue. Each PC can be Private, Friends Only or Public.</p></div>
     <div className="queue-layout">
       <aside className="panel-card host-list">
         <div className="panel-title"><h3>Your PCs</h3><button className="icon-btn" aria-label="Add a PC" onClick={() => setCreate(true)}><Plus size={15} /></button></div>
@@ -55,7 +55,7 @@ function HostAdmin({ hostId }) {
         <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>{l}</button>)}</div>
     </div>
     {tab === 'setup' && <Setup s={s} />}
-    {tab === 'access' && <Access hostId={hostId} />}
+    {tab === 'access' && <Access hostId={hostId} s={s} onSaved={setS} />}
     {tab === 'launcher' && <LauncherTab hostId={hostId} online={s.host.online} />}
     {tab === 'settings' && <HostSettings s={s} onSaved={setS} />}
     {tab === 'history' && <HistoryTab hostId={hostId} />}
@@ -99,7 +99,36 @@ function Setup({ s }) {
   </>;
 }
 
-function Access({ hostId }) {
+export const ACCESS_LEVELS = [
+  { id: 'private', label: 'Private', icon: Lock, hint: 'Only the friends you pick below can use this PC.' },
+  { id: 'friends', label: 'Friends Only', icon: Users, hint: 'All your friends can use this PC.' },
+  { id: 'public', label: 'Public', icon: Globe, hint: 'Anyone on NEXUS can use this PC.' },
+];
+
+function AccessLevel({ s, onSaved }) {
+  const n = useNexus();
+  const [busy, setBusy] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  const level = s.host.accessLevel ?? 'private';
+  const set = async (id) => {
+    if (id === level || busy) return;
+    setBusy(id);
+    try { onSaved(await patch(`/api/hosts/${s.host.id}`, { accessLevel: id })); n.loadHosts(); n.toast(`${s.host.name} is now ${ACCESS_LEVELS.find(l => l.id === id).label}`, 'good'); }
+    catch (x) { n.toast(x.message, 'error'); } finally { setBusy(null); }
+  };
+  return <div className="panel-card">
+    <div className="panel-title"><div><h3>Who can use this PC</h3><p>{ACCESS_LEVELS.find(l => l.id === level).hint}</p></div><ShieldCheck size={18} /></div>
+    <div className="access-levels" role="radiogroup" aria-label="Who can use this PC">
+      {ACCESS_LEVELS.map(l => <button key={l.id} type="button" role="radio" aria-checked={level === l.id} className={`access-level ${level === l.id ? 'active' : ''}`}
+        disabled={!!busy} onClick={() => l.id === 'public' && level !== 'public' ? setConfirm(true) : set(l.id)}>
+        <l.icon size={16} /><strong>{l.label}{l.id === 'private' && <em> (default)</em>}</strong><small>{l.hint}</small></button>)}
+    </div>
+    {level !== 'private' && <p className="muted small">People who get in through {level === 'public' ? 'Public' : 'Friends Only'} can play with keyboard, mouse and controllers, but can't create, edit or delete files. To give a friend more (or less), add them below: their own settings win. Blocked people never get in.</p>}
+    {confirm && <Confirm title={`Make ${s.host.name} public?`} confirmLabel="Make public" onClose={() => setConfirm(false)} onConfirm={async () => { setConfirm(false); await set('public'); }}>Anyone with a NEXUS account will see this PC and can queue to play on it. They can't change your files. You can switch back at any time, and anyone who loses access is removed from the queue straight away.</Confirm>}
+  </div>;
+}
+
+function Access({ hostId, s, onSaved }) {
   const n = useNexus();
   const [grants, setGrants] = useState(null);
   const [adding, setAdding] = useState(false);
@@ -108,8 +137,9 @@ function Access({ hostId }) {
   const load = () => get(`/api/hosts/${hostId}/access`).then(r => setGrants(r.grants));
   useEffect(() => { load(); }, [hostId]); // eslint-disable-line react-hooks/exhaustive-deps
   const live = (grants ?? []).filter(g => !g.expired);
-  return <div className="panel-card">
-    <div className="panel-title"><div><h3>Who can play</h3><p>Only people listed here can queue for this PC. Being your friend is not enough.</p></div><Button kind="secondary" onClick={() => setAdding(true)}><UserPlus size={13} /> Give access</Button></div>
+  const level = s?.host.accessLevel ?? 'private';
+  return <>{s && <AccessLevel s={s} onSaved={onSaved} />}<div className="panel-card">
+    <div className="panel-title"><div><h3>{level === 'private' ? 'Selected friends' : 'Friends with their own settings'}</h3><p>{level === 'private' ? 'Only people listed here can queue for this PC. Being your friend is not enough.' : 'These friends use the settings you give them here instead of the default ones.'}</p></div><Button kind="secondary" onClick={() => setAdding(true)}><UserPlus size={13} /> Give access</Button></div>
     {!grants ? <Spinner /> : live.length === 0 ? <Empty icon={ShieldCheck} title="Nobody else has access" /> :
       live.map(g => <div className="person-row" key={g.user.id}><Avatar user={g.user} /><div className="grow"><strong>{g.user.displayName}</strong>
         <small>{[g.canInput ? 'Keyboard & mouse' : 'View only', g.canController ? 'Controller' : null, g.canChangeFiles === false ? 'View & run files only' : null].filter(Boolean).join(' · ')}{g.expiresAt ? ` · until ${new Date(g.expiresAt).toLocaleString()}` : ''}</small></div>
@@ -118,7 +148,7 @@ function Access({ hostId }) {
     {editing && <GrantModal hostId={hostId} existing={new Set()} edit={editing} onClose={() => { setEditing(null); load(); }} />}
     {adding && <GrantModal hostId={hostId} existing={new Set(live.map(g => g.user.id))} onClose={() => { setAdding(false); load(); }} />}
     {confirm && <Confirm title={`Revoke ${confirm.user.displayName}'s access?`} danger confirmLabel="Revoke" onClose={() => setConfirm(null)} onConfirm={async () => { await del(`/api/hosts/${hostId}/access/${confirm.user.id}`); await load(); n.toast('Access revoked', 'good'); }}>If they're playing, their session ends right away. They're also removed from the queue.</Confirm>}
-  </div>;
+  </div></>;
 }
 
 function GrantModal({ hostId, existing, edit, onClose }) {

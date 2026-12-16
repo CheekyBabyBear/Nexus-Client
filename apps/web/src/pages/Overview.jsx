@@ -2,7 +2,7 @@ import React from 'react';
 import { Sparkles, Monitor, Gamepad2, Headphones, ListOrdered, ArrowUpRight, ShieldCheck, Server, Users, MonitorPlay, Mail } from 'lucide-react';
 import { useNexus } from '../app/store.jsx';
 import { Avatar, Countdown, Empty, statusLabel } from '../components/ui.jsx';
-import { hostStatusText } from './Queue.jsx';
+import { hostSource, hostStatusText } from './Queue.jsx';
 
 export default function Overview() {
   const n = useNexus();
@@ -25,9 +25,9 @@ export default function Overview() {
     </a>}
 
     <div className="section-heading"><div><h2>PCs you can play</h2><p>One player at a time on each PC. Everyone else waits in a fair queue.</p></div><a className="text-btn" href="#/queue">Open queue <ArrowUpRight size={15} /></a></div>
-    {n.hosts.length === 0 ? <div className="panel-card"><Empty icon={Server} title="No PCs yet">A friend who owns a gaming PC can give you access, or add your own PC in <a href="#/pcs">My PCs</a>. Being friends never gives PC access by itself.</Empty></div> :
+    {n.hosts.length === 0 ? <div className="panel-card"><Empty icon={Server} title="No PCs yet">A friend who owns a gaming PC can give you access, or add your own PC in <a href="#/pcs">My PCs</a>. Friends can also open their PCs to all friends or to everyone.</Empty></div> :
       <div className="host-grid">{n.hosts.map(h => <a key={h.host.id} className="host-tile" href={`#/queue/${h.host.id}`}>
-        <div className="pc-ident"><div className="pc-icon"><Monitor size={19} /></div><div><strong>{h.host.name}</strong><span>{h.host.isOwner ? 'Your PC' : 'Shared with you'}</span></div></div>
+        <div className="pc-ident"><div className="pc-icon"><Monitor size={19} /></div><div><strong>{h.host.name}</strong><span>{hostSource(h)}</span></div></div>
         <span className={`status-pill ${h.status === 'available' ? 'online' : h.status === 'offline' ? '' : 'connecting'}`}><span className="status-dot" />{hostStatusText(h)}</span>
         <small className="muted">{h.waiting.length ? `${h.waiting.length} waiting` : 'No queue'}{h.me?.position ? ` · you're #${h.me.position}` : ''}</small>
       </a>)}</div>}
@@ -51,3 +51,4 @@ export default function Overview() {
     <div className="bottom-info"><div className="info-icon"><ShieldCheck size={17} /></div><div><strong>Owners stay in control</strong><p>Friends can chat and join voice without any PC access. Only people the owner grants access can queue, and only the active player can control the PC.</p></div></div>
   </section>;
 }
+
