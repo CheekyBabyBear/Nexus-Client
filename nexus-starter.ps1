@@ -16,7 +16,7 @@
 [CmdletBinding()]
 param(
   [string] $ConfigPath = (Join-Path $env:ProgramData 'NEXUS\remote-start.json'),
-  [string] $StartScript = (Join-Path $PSScriptRoot 'start.ps1'),
+  [string] $StartScript = '',
   [string] $LogPath = (Join-Path $env:ProgramData 'NEXUS\remote-start.log'),
   [int]    $Port = 0,
   [int]    $WebPort = 8080
@@ -24,6 +24,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in param() defaults.
+if (-not $StartScript) { $StartScript = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'start.ps1' }
 
 function Log($m) {
   try {
