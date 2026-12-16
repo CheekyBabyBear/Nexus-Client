@@ -1,7 +1,7 @@
 import React, { useId, useState } from 'react';
 import { Command, Eye, EyeOff, ShieldCheck, Users, Headphones, MonitorPlay } from 'lucide-react';
 import { post, signIn, register, errorText } from '../api/client.js';
-import { Button, Field } from '../components/ui.jsx';
+import { Button, Field, Toggle } from '../components/ui.jsx';
 import { go } from '../app/router.js';
 
 function Shell({ children }) {
@@ -20,29 +20,41 @@ function Shell({ children }) {
   </div>;
 }
 
-function Password({ value, onChange, autoComplete, label = 'Password', hint }) {
+function Password({ value, onChange, autoComplete, label = 'Password', hint, autoFocus }) {
   const [show, setShow] = useState(false);
   const id = useId();
   return <Field label={label} hint={hint} id={id}>
-    <span className="input-wrap"><input id={id} aria-describedby={hint ? `${id}-note` : undefined} type={show ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} autoComplete={autoComplete} required minLength={autoComplete === 'new-password' ? 10 : 1} maxLength={256} />
+    <span className="input-wrap"><input id={id} name="password" autoFocus={autoFocus} aria-describedby={hint ? `${id}-note` : undefined} type={show ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} autoComplete={autoComplete} required minLength={autoComplete === 'new-password' ? 10 : 1} maxLength={256} />
       <button type="button" className="input-icon" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? <EyeOff size={15} /> : <Eye size={15} />}</button></span>
   </Field>;
 }
 
+// "Remember me" keeps the username (never the password; the browser's password manager saves that) so the
+// form is filled in after signing out. Auto sign-in itself comes from the server's 30-day cookie.
+const REMEMBER_KEY = 'nexus.rememberLogin';
+function rememberedLogin() { try { return localStorage.getItem(REMEMBER_KEY); } catch { return null; } }
+function saveRemembered(login) {
+  // An empty value remembers that the box was unticked, so it stays unticked next time.
+  try { localStorage.setItem(REMEMBER_KEY, login); } catch { /* private mode */ }
+}
+
 export function Login({ reason }) {
-  const [login, setLogin] = useState('');
+  const saved = rememberedLogin();
+  const [login, setLogin] = useState(saved || '');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(saved !== '');
   const [err, setErr] = useState(reason === 'revoked' ? 'You were signed out from another device.' : reason === 'expired' ? 'Your session expired. Sign in again.' : '');
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
-    try { await signIn(login.trim(), password); go('/'); } catch (x) { setErr(x.status === 401 ? 'Wrong username/email or password.' : errorText(x)); } finally { setBusy(false); }
+    try { await signIn(login.trim(), password, remember); saveRemembered(remember ? login.trim() : ''); go('/'); } catch (x) { setErr(x.status === 401 ? 'Wrong username/email or password.' : errorText(x)); } finally { setBusy(false); }
   };
   return <Shell><form onSubmit={submit} className="auth-form">
     <h2>Welcome back</h2><p className="muted">Sign in to your NEXUS account.</p>
     {err && <div className="form-error" role="alert">{err}</div>}
-    <Field label="Username or email"><input value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" required maxLength={254} autoFocus /></Field>
-    <Password value={password} onChange={setPassword} autoComplete="current-password" />
+    <Field label="Username or email"><input name="username" value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" required maxLength={254} autoFocus={!login} /></Field>
+    <Password value={password} onChange={setPassword} autoComplete="current-password" autoFocus={!!login} />
+    <Toggle checked={remember} onChange={setRemember} label="Remember me" hint="Stay signed in on this device. Turn off on a shared computer." />
     <Button busy={busy} type="submit" className="full-btn">Sign in</Button>
     <div className="auth-links"><a href="#/forgot-password">Forgot password?</a><a href="#/register">Create an account</a></div>
   </form></Shell>;

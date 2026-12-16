@@ -41,6 +41,24 @@ describe('registration and login', () => {
     expect(bad.body.error).toBe(ghost.body.error);
   });
 
+  it('"Remember me" keeps the cookie for 30 days; without it the cookie ends with the browser', async () => {
+    const kept = await http(env.base, 'POST', '/api/auth/login', { login: 'alice', password: 'correct horse battery', remember: true });
+    expect(kept.headers.get('set-cookie')).toMatch(/Max-Age=2592000/);
+    const dflt = await http(env.base, 'POST', '/api/auth/login', { login: 'alice', password: 'correct horse battery' });
+    expect(dflt.headers.get('set-cookie')).toMatch(/Max-Age=/);
+    const once = await http(env.base, 'POST', '/api/auth/login', { login: 'alice', password: 'correct horse battery', remember: false });
+    expect(once.status).toBe(200);
+    expect(once.headers.get('set-cookie')).not.toMatch(/Max-Age|Expires/);
+    const row = (await env.db.query(`SELECT remember, expires_at < now() + interval '2 days' AS short FROM sessions WHERE id=$1`, [once.body.sessionId])).rows[0];
+    expect(row).toEqual({ remember: false, short: true });
+    // Refreshing keeps each session's choice.
+    const r1 = await http(env.base, 'POST', '/api/auth/refresh', undefined, { cookie: cookieFrom(once.headers) });
+    expect(r1.status).toBe(200);
+    expect(r1.headers.get('set-cookie')).not.toMatch(/Max-Age|Expires/);
+    const r2 = await http(env.base, 'POST', '/api/auth/refresh', undefined, { cookie: cookieFrom(kept.headers) });
+    expect(r2.headers.get('set-cookie')).toMatch(/Max-Age=2592000/);
+  });
+
   it('rejects requests without, or with a tampered/expired, token', async () => {
     expect((await http(env.base, 'GET', '/api/me')).status).toBe(401);
     const a = await register(env.base);

@@ -18,20 +18,22 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
   // Figure OS shows NEXUS in a frame on another site. There the cookie has to be SameSite=None, and it is
   // Partitioned so it only works inside that frame's top-level site, never for other sites.
   const embedded = ctx.config.embedOrigins.length > 0 && ctx.config.cookieSecure;
-  const cookieOpts = () => ({
+  // remember=false leaves out maxAge, so the browser drops the cookie when it closes (no auto sign-in next time).
+  const cookieOpts = (remember = true) => ({
     httpOnly: true, secure: ctx.config.cookieSecure, sameSite: embedded ? 'none' as const : 'strict' as const, path: '/api/auth',
-    maxAge: ctx.config.refreshTokenTtlDays * 86400,
+    ...(remember ? { maxAge: ctx.config.refreshTokenTtlDays * 86400 } : {}),
     ...(embedded ? { partitioned: true } : {}),
   });
   const clearOpts = () => ({ path: '/api/auth', ...(embedded ? { secure: true, sameSite: 'none' as const, partitioned: true } : {}) });
 
-  async function startSession(req: FastifyRequest, reply: FastifyReply, userId: string) {
+  async function startSession(req: FastifyRequest, reply: FastifyReply, userId: string, remember = true) {
     const { token, hash } = newRefreshToken();
     const s = await one<{ id: string }>(ctx.db, `
-      INSERT INTO sessions(user_id, refresh_hash, user_agent, ip, expires_at)
-      VALUES ($1,$2,$3,$4, now() + make_interval(days => $5)) RETURNING id`,
-      [userId, hash, String(req.headers['user-agent'] ?? '').slice(0, 300), req.ip, ctx.config.refreshTokenTtlDays]);
-    reply.setCookie(COOKIE, token, cookieOpts());
+      INSERT INTO sessions(user_id, refresh_hash, user_agent, ip, expires_at, remember)
+      VALUES ($1,$2,$3,$4, now() + make_interval(days => $5), $6) RETURNING id`,
+      // An unremembered session also ends on the server after a day, in case the browser restores its cookies.
+      [userId, hash, String(req.headers['user-agent'] ?? '').slice(0, 300), req.ip, remember ? ctx.config.refreshTokenTtlDays : 1, remember]);
+    reply.setCookie(COOKIE, token, cookieOpts(remember));
     return { accessToken: await signAccessToken(ctx, userId, s!.id), sessionId: s!.id, expiresIn: ctx.config.accessTokenTtlSec };
   }
 
@@ -87,7 +89,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.post('/api/auth/login', authLimit, async (req, reply) => {
-    const b = parse(z.object({ login: z.string().trim().min(1).max(254), password: z.string().min(1).max(256) }), req.body);
+    const b = parse(z.object({ login: z.string().trim().min(1).max(254), password: z.string().min(1).max(256), remember: z.boolean().optional() }), req.body);
     const user = await one<any>(ctx.db, `SELECT id, username, password_hash FROM users WHERE email=$1 OR username=$1`, [b.login]);
     if (!user) { await dummyVerify(b.password); throw unauthorized('invalid_credentials', 'Wrong email/username or password'); }
     if (!(await verifyPassword(user.password_hash, b.password))) {
@@ -95,7 +97,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
       throw unauthorized('invalid_credentials', 'Wrong email/username or password');
     }
     await audit(ctx.db, user.id, 'auth.login', req.ip, { ua: req.headers['user-agent'] });
-    const s = await startSession(req, reply, user.id);
+    const s = await startSession(req, reply, user.id, b.remember ?? true);
     return { ...s, user: { id: user.id, username: user.username } };
   });
 
@@ -104,13 +106,13 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!token) throw unauthorized('no_refresh_token');
     const h = sha256(token);
     const result = await tx(ctx.db, async (c) => {
-      const s = await one<any>(c, `SELECT id, user_id, revoked_at, expires_at > now() AS live FROM sessions WHERE refresh_hash=$1 FOR UPDATE`, [h]);
+      const s = await one<any>(c, `SELECT id, user_id, revoked_at, remember, expires_at > now() AS live FROM sessions WHERE refresh_hash=$1 FOR UPDATE`, [h]);
       if (s) {
         if (s.revoked_at || !s.live) throw unauthorized('session_revoked');
         const next = newRefreshToken();
         await c.query(`UPDATE sessions SET prev_refresh_hash = refresh_hash, refresh_hash=$2, rotated_at=now(), last_used_at=now(), ip=$3 WHERE id=$1`,
           [s.id, next.hash, req.ip]);
-        return { userId: s.user_id, sessionId: s.id, token: next.token };
+        return { userId: s.user_id, sessionId: s.id, token: next.token, remember: s.remember as boolean };
       }
       const prev = await one<any>(c, `SELECT id, user_id, rotated_at, revoked_at FROM sessions WHERE prev_refresh_hash=$1 FOR UPDATE`, [h]);
       if (!prev || prev.revoked_at) throw unauthorized('session_revoked');
@@ -129,7 +131,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
       reply.clearCookie(COOKIE, clearOpts());
       throw unauthorized('session_revoked');
     }
-    reply.setCookie(COOKIE, result.token, cookieOpts());
+    reply.setCookie(COOKIE, result.token, cookieOpts(result.remember));
     return { accessToken: await signAccessToken(ctx, result.userId, result.sessionId), sessionId: result.sessionId, expiresIn: ctx.config.accessTokenTtlSec };
   });
 
