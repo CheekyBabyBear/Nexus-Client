@@ -126,6 +126,9 @@ jobs:
           LIVEKIT_BIN: /usr/local/bin/livekit-server
           SCREENSHOTS: ${{ runner.temp }}/shots
           FAIL_SHOTS: ${{ runner.temp }}/shots
+      - run: node e2e/games.e2e.mjs
+        env:
+          TEST_DATABASE_URL: postgres://nexus:nexus@localhost:5432/nexus_test
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: app-e2e-screenshots, path: '${{ runner.temp }}/shots', if-no-files-found: ignore }

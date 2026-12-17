@@ -24,6 +24,15 @@ export function captureLaunch(query) {
   return l;
 }
 
+/**
+ * A launch picked on the Games tab: the game, and the PC it should open on. Same rules as a Figure OS
+ * request (only a game in that PC's library, only in Steam mode), but tied to one PC.
+ */
+export function requestLaunch({ kind, appId, name, hostId, source }) {
+  try { sessionStorage.setItem(KEY, JSON.stringify({ kind, appId, name: String(name ?? '').slice(0, 80), hostId, source, at: Date.now() })); } catch { /* storage blocked */ }
+  emit();
+}
+
 export function pendingLaunch() {
   try {
     const l = JSON.parse(sessionStorage.getItem(KEY) || 'null');

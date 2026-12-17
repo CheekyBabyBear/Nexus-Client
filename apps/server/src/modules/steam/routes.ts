@@ -70,6 +70,24 @@ export async function steamRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true, game: { appId: game.app_id, name: game.name } };
   });
 
+  // Custom games, added by the PC's owner from the apps the PC reported (by key, never by path).
+  app.post('/api/hosts/:id/custom-games', { preHandler: requireAuth, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const { id } = parse(z.object({ id: uuid }), req.params);
+    const b = parse(z.object({ key: z.string().regex(/^[0-9a-f]{16}$/), name: z.string().trim().min(1).max(80) }).strict(), req.body);
+    await ctx.services.hostOwnerCheck(id, req.user!.id);
+    send(id, { type: 'games.add', key: b.key, name: b.name.replace(/[\u0000-\u001f]/g, '') });
+    return { ok: true };
+  });
+
+  app.delete('/api/hosts/:id/custom-games/:appId', { preHandler: requireAuth, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const p = parse(z.object({ id: uuid, appId }), req.params);
+    await ctx.services.hostOwnerCheck(p.id, req.user!.id);
+    const game = await one<any>(ctx.db, `SELECT app_id FROM steam_games WHERE host_id=$1 AND app_id=$2 AND kind='custom'`, [p.id, p.appId]);
+    if (!game) throw notFound('game_not_found', 'That custom game is not on this PC');
+    send(p.id, { type: 'games.remove', appId: game.app_id });
+    return { ok: true };
+  });
+
   app.post('/api/hosts/:id/steam/bigpicture', { preHandler: requireAuth }, async (req) => {
     const { id } = parse(z.object({ id: uuid }), req.params);
     const b = parse(z.object({ leaseId: uuid }), req.body);
@@ -131,5 +149,11 @@ export async function steamRoutes(app: FastifyInstance, ctx: Ctx) {
     const b = parse(z.object({ leaseId: z.string().max(40), command: z.string().max(40), ok: z.boolean(), error: z.string().max(300).optional(), name: z.string().max(200).optional(), mode: z.string().max(10).optional() }), msg);
     const lease = await one<any>(ctx.db, `SELECT user_id FROM host_leases WHERE id::text=$1 AND host_id=$2`, [b.leaseId, c.hostId]);
     if (lease?.user_id) ctx.hub.toUsers([lease.user_id], { type: 'steam.result', hostId: c.hostId, command: b.command, ok: b.ok, error: b.error, name: b.name, mode: b.mode });
+  });
+
+  ctx.services.agentHandlers.set('games.result', async (c: { hostId: string }, msg: any) => {
+    const b = parse(z.object({ command: z.enum(['games.add', 'games.remove']), ok: z.boolean(), error: z.string().max(300).optional(), name: z.string().max(200).optional() }), msg);
+    const host = await one<any>(ctx.db, 'SELECT owner_id FROM hosts WHERE id=$1', [c.hostId]);
+    if (host) ctx.hub.toUsers([host.owner_id], { type: 'games.result', hostId: c.hostId, command: b.command, ok: b.ok, error: b.error, name: b.name });
   });
 }

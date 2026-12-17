@@ -30,15 +30,22 @@ func CustomGameID(id string) uint64 {
 	return hi | 0x03000000
 }
 
-// CheckCustomPath accepts only an absolute path to an existing .exe file.
+// shortcutExts are Windows shortcuts the owner picked from the apps NEXUS found on this PC (Start Menu
+// and desktop). They open the way a double-click would.
+var shortcutExts = map[string]bool{".lnk": true, ".url": true, ".appref-ms": true}
+
+// IsShortcut reports whether p is a Windows shortcut rather than a program.
+func IsShortcut(p string) bool { return shortcutExts[strings.ToLower(filepath.Ext(p))] }
+
+// CheckCustomPath accepts only an absolute path to an existing .exe file or Windows shortcut.
 func CheckCustomPath(p string) (string, error) {
 	p = strings.Trim(strings.TrimSpace(p), `"`)
 	if !filepath.IsAbs(p) {
 		return "", errors.New("the path must be a full path, like E:\\Games\\Game\\Game.exe")
 	}
 	p = filepath.Clean(p)
-	if !strings.EqualFold(filepath.Ext(p), ".exe") {
-		return "", errors.New("the path must end in .exe")
+	if !strings.EqualFold(filepath.Ext(p), ".exe") && !IsShortcut(p) {
+		return "", errors.New("the path must end in .exe (or be a shortcut, .lnk)")
 	}
 	st, err := os.Stat(p)
 	if err != nil || st.IsDir() {
@@ -67,7 +74,11 @@ func CustomGames(specs []CustomSpec) []Game {
 		if name == "" {
 			name = strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
 		}
-		out = append(out, Game{AppID: CustomGameID(s.ID), Kind: "custom", Name: name, InstallDir: filepath.Dir(p), Exe: p})
+		dir := filepath.Dir(p)
+		if IsShortcut(p) {
+			dir = "" // a shortcut's folder is not the game's: never close processes by folder
+		}
+		out = append(out, Game{AppID: CustomGameID(s.ID), Kind: "custom", Name: name, InstallDir: dir, Exe: p})
 	}
 	return out
 }
