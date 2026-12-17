@@ -68,7 +68,7 @@ function Shell({ route }) {
   const label = NAV.find(x => x.id === page)?.label;
 
   const content = {
-    overview: <Overview />, games: <Games />, stream: <Stream hostId={route.params[0]} />, friends: <Friends />, messages: <Messages conversationId={route.params[0]} />,
+    overview: <Overview />, games: <Games hostId={route.params[0]} />, stream: <Stream hostId={route.params[0]} />, friends: <Friends />, messages: <Messages conversationId={route.params[0]} />,
     groups: <Groups selected={route.params[0]} />, queue: <Queue hostId={route.params[0]} />, pcs: <MyPCs hostId={route.params[0]} />, settings: <Settings section={route.params[0]} />,
   }[page];
 

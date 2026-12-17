@@ -145,6 +145,10 @@ func newAgent(ctx context.Context, cfg *config.Config, simulate bool) (*agent, e
 	h.onConn = append(h.onConn, lm.onConn)
 	a.mgr.OnChange(lm.onLease)
 	a.extras = append(a.extras, lm.l.Close)
+	if steamL != nil {
+		gm := &gamesModule{a: a, cat: lm.cat, cfgPath: cfg.Path(), lib: steamL}
+		h.modules = append(h.modules, gm.handle)
+	}
 
 	// View-and-run-only players: lock the personal folders during their turn.
 	dirs := filelock.DefaultDirs

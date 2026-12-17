@@ -1,5 +1,6 @@
 // Games tab UI test: the real React app, server, PostgreSQL and Go host agent (streaming simulated).
-// Pick a game from the list -> join that PC's queue -> accept the turn -> the game opens by itself.
+// Choose a PC from the menu -> its games -> join its queue -> accept -> the game opens by itself.
+// The owner adds a custom game from the apps the PC found, and removes it again.
 //   node e2e/games.e2e.mjs        (SCREENSHOTS=dir to save screenshots)
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -76,33 +77,73 @@ async function main() {
   writeFileSync(path.join(steamRoot, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"\n{\n "0" { "path" "${steamRoot}" }\n}\n`);
   for (const [id, name] of [[620, 'Portal 2'], [570, 'Dota 2'], [1086940, "Baldur's Gate 3"]]) writeFileSync(path.join(steamRoot, 'steamapps', `appmanifest_${id}.acf`), `"AppState"\n{\n "appid" "${id}"\n "name" "${name}"\n "StateFlags" "4"\n "installdir" "${name}"\n}\n`);
   const saved = JSON.parse(readFileSync(cfg, 'utf8')); saved.steam = { path: steamRoot }; writeFileSync(cfg, JSON.stringify(saved), { mode: 0o600 });
-  const agent = start('agent', bin, ['run', '--config', cfg, '--simulate-streaming']);
+  const appsDir = path.join(tmp, 'Start Menu'); mkdirSync(path.join(appsDir, 'chiaki-ng'), { recursive: true });
+  writeFileSync(path.join(appsDir, 'chiaki-ng', 'chiaki-ng.lnk'), 'x');
+  const agent = start('agent', bin, ['run', '--config', cfg, '--simulate-streaming'], { env: { NEXUS_APPS_DIRS: appsDir } });
   await A.getByText('Host agent connected').waitFor({ timeout: 15000 });
   log('✓ PC paired; agent online');
 
-  // The game list shows the PC's library, searchable.
+  // A second PC (never paired, so offline) to choose between in the menu.
+  await A.goto(WEB + '/#/pcs');
+  await A.getByRole('button', { name: 'Add a PC' }).first().click();
+  await A.getByLabel('Name').fill('Bedroom PC');
+  await A.getByRole('button', { name: 'Create', exact: true }).click();
+  await A.getByRole('button', { name: 'Create pairing code' }).waitFor();
+
+  // The game list: the PC menu picks the PC, then its games show, sorted and searchable.
   await A.goto(WEB + '/#/games');
+  const menu = A.getByLabel('Choose a PC');
+  const pickPc = async (name) => menu.selectOption(await menu.locator('option', { hasText: name }).getAttribute('value'));
+  await until(async () => (await menu.locator('option').count()) === 2, 'both PCs in the menu');
+  await pickPc('Living Room PC');
   await until(async () => (await A.locator('.game-card').count()) === 3, 'three games listed');
   assert.deepEqual(await A.locator('.game-card .game-name').allTextContents(), ["Baldur's Gate 3", 'Dota 2', 'Portal 2']);
+  await shot(A, 'games-01-list');
+  await pickPc('Bedroom PC');
+  await A.getByText('No games on this PC yet').waitFor();
+  await A.getByText('This PC is offline right now.').waitFor();
+  await pickPc('Living Room PC');
+  await until(async () => (await A.locator('.game-card').count()) === 3, 'back to the first PC');
   await A.getByLabel('Search games').fill('port');
   await until(async () => (await A.locator('.game-card').count()) === 1, 'search narrows the list');
-  await shot(A, 'games-01-list');
-  log('✓ game list shows the PC library, sorted and searchable');
+  await A.getByLabel('Search games').fill('');
+  log('✓ PC menu switches between PCs; each shows its own games; search works');
 
-  // Pick a game: join the queue for that PC, accept, and the game opens by itself.
-  await A.getByRole('button', { name: 'Play Portal 2' }).click();
-  await A.locator('.games-pc-row', { hasText: 'Living Room PC' }).waitFor();
-  await shot(A, 'games-02-pick-pc');
-  await A.locator('.games-pc-row').getByRole('button', { name: 'Play now' }).click();
-  await A.getByText('Up next: Portal 2 on Living Room PC').waitFor();
+  // Owner adds a custom game from the apps the PC found (no path ever typed), then it can be removed.
+  await A.getByRole('button', { name: 'Add custom game' }).click();
+  await A.locator('.modal .launcher-app', { hasText: 'chiaki-ng' }).click();
+  await A.locator('.modal').getByLabel('Name on the game list').fill('PS4 Remote Play');
+  await shot(A, 'games-02-add-custom');
+  await A.locator('.modal').getByRole('button', { name: 'Add game' }).click();
+  await A.locator('.game-card', { hasText: 'PS4 Remote Play' }).waitFor({ timeout: 15000 });
+  assert.match(await A.locator('.game-card', { hasText: 'PS4 Remote Play' }).textContent(), /Custom/);
+  await A.getByRole('button', { name: 'Remove PS4 Remote Play' }).click();
+  await A.locator('.modal').getByRole('button', { name: 'Remove' }).click();
+  await until(async () => !(await A.locator('.game-card', { hasText: 'PS4 Remote Play' }).count()), 'custom game removed');
+  await A.getByRole('button', { name: 'Add custom game' }).click();
+  await A.locator('.modal .launcher-app', { hasText: 'chiaki-ng' }).click();
+  await A.locator('.modal').getByLabel('Name on the game list').fill('PS4 Remote Play');
+  await A.locator('.modal').getByRole('button', { name: 'Add game' }).click();
+  await A.locator('.game-card', { hasText: 'PS4 Remote Play' }).waitFor({ timeout: 15000 });
+  log('✓ custom game added from the PC\'s apps, removed, and added again');
+
+  // Pick the custom game: join the queue, accept, and it opens by itself on that PC.
+  await A.getByRole('button', { name: 'Play PS4 Remote Play' }).click();
+  await A.getByText('Up next: PS4 Remote Play on Living Room PC').waitFor();
   await A.getByText("It's your turn!").waitFor({ timeout: 15000 });
   await shot(A, 'games-03-queue');
   await A.getByRole('button', { name: 'Accept' }).click();
-  await until(() => /rungameid\/620/.test(agent.output()), 'agent launched Portal 2', 30000);
+  await until(() => /sim: open .*chiaki-ng\.lnk/.test(agent.output()), 'agent opened chiaki-ng', 30000);
   await until(async () => /#\/stream/.test(A.url()), 'moved to the stream page');
-  await until(async () => !(await A.getByText('Up next: Portal 2').count()), 'banner cleared after launch');
+  await until(async () => !(await A.getByText('Up next: PS4 Remote Play').count()), 'banner cleared after launch');
+  log('✓ custom game picked → queue → accept → opened on that PC');
+
+  // While playing, picking a Steam game starts it straight away.
+  await A.goto(WEB + '/#/games');
+  await A.getByRole('button', { name: 'Play Portal 2' }).click();
+  await until(() => /rungameid\/620/.test(agent.output()), 'agent launched Portal 2', 30000);
   await shot(A, 'games-04-launched');
-  log('✓ game picked from the list → queue → accept → game launched on that PC');
+  log('✓ during a turn, a game from the list launches right away');
 
   assert.deepEqual(errors, [], 'no page errors');
   await browser.close();
