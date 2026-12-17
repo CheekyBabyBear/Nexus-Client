@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Command, Monitor, MonitorPlay, Users, MessageCircle, Headphones, ListOrdered, SlidersHorizontal, Server,
-  Bell, ChevronDown, Check, X, LogOut, ShieldCheck, Circle, Rocket,
+  Bell, ChevronDown, Check, X, LogOut, ShieldCheck, Circle, Rocket, Gamepad2,
 } from 'lucide-react';
 import { NexusProvider, useNexus, THEMES } from './app/store.jsx';
 import { useRoute, go } from './app/router.js';
@@ -20,9 +20,11 @@ import Settings from './pages/Settings.jsx';
 
 const Stream = lazy(() => import('./pages/Stream.jsx'));
 const MyPCs = lazy(() => import('./pages/MyPCs.jsx'));
+const Games = lazy(() => import('./pages/Games.jsx'));
 
 const NAV = [
   { id: 'overview', label: 'Overview', icon: Monitor },
+  { id: 'games', label: 'Games', icon: Gamepad2 },
   { id: 'stream', label: 'Stream', icon: MonitorPlay },
   { id: 'friends', label: 'Friends', icon: Users },
   { id: 'messages', label: 'Messages', icon: MessageCircle },
@@ -66,7 +68,7 @@ function Shell({ route }) {
   const label = NAV.find(x => x.id === page)?.label;
 
   const content = {
-    overview: <Overview />, stream: <Stream hostId={route.params[0]} />, friends: <Friends />, messages: <Messages conversationId={route.params[0]} />,
+    overview: <Overview />, games: <Games />, stream: <Stream hostId={route.params[0]} />, friends: <Friends />, messages: <Messages conversationId={route.params[0]} />,
     groups: <Groups selected={route.params[0]} />, queue: <Queue hostId={route.params[0]} />, pcs: <MyPCs hostId={route.params[0]} />, settings: <Settings section={route.params[0]} />,
   }[page];
 
@@ -169,15 +171,20 @@ function ProfileMenu() {
 function FigureLaunchBanner({ page }) {
   const n = useNexus();
   const launch = usePendingLaunch();
-  const live = n.hosts.find(h => ['starting', 'active', 'grace'].includes(h.me?.lease?.state));
+  const isLive = (h) => ['starting', 'active', 'grace'].includes(h.me?.lease?.state);
+  // A game picked on the Games tab waits for its own PC; a Figure OS request takes whichever PC you get.
+  const target = launch?.hostId ? n.hosts.find(h => h.host.id === launch.hostId) : null;
+  const live = launch?.hostId ? (target && isLive(target) ? target : null) : n.hosts.find(isLive);
   useEffect(() => { if (launch && live && page !== 'stream') go(`stream/${live.host.id}`); }, [launch, live?.host.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!launch) return null;
   const what = launch.kind === 'desktop' ? 'the Windows desktop' : launch.name;
+  const fromGames = launch.source === 'games';
+  const queueHref = target ? `#/queue/${target.host.id}` : '#/queue';
   return <div className="figure-launch" role="status">
-    <Rocket size={16} />
-    <div className="grow"><strong>Figure OS wants to open {what}</strong>
-      <span>{live ? `It opens on ${live.host.name} as soon as your session is ready.` : 'Take a turn on a PC and it opens by itself when your session starts.'}</span></div>
-    {!live && page !== 'queue' && <a className="primary-btn" href="#/queue">Go to queue</a>}
-    <button className="icon-btn" onClick={clearLaunch} aria-label="Cancel the Figure OS request"><X size={15} /></button>
+    {fromGames ? <Gamepad2 size={16} /> : <Rocket size={16} />}
+    <div className="grow"><strong>{fromGames ? `Up next: ${what}${target ? ` on ${target.host.name}` : ''}` : `Figure OS wants to open ${what}`}</strong>
+      <span>{live ? `It opens on ${live.host.name} as soon as your session is ready.` : fromGames ? 'It opens by itself when your turn starts. Accept the offer when it comes up.' : 'Take a turn on a PC and it opens by itself when your session starts.'}</span></div>
+    {!live && page !== 'queue' && <a className="primary-btn" href={queueHref}>Go to queue</a>}
+    <button className="icon-btn" onClick={clearLaunch} aria-label={fromGames ? `Don't open ${what}` : 'Cancel the Figure OS request'}><X size={15} /></button>
   </div>;
 }

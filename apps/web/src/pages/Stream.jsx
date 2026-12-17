@@ -152,6 +152,7 @@ function useFigureLaunch(h, switchMode) {
   const lease = h.me.lease;
   useEffect(() => {
     if (!launch || busy.current || lease.state !== 'active') return;
+    if (launch.hostId && launch.hostId !== h.host.id) return; // picked for another PC on the Games tab
     const need = launch.kind === 'desktop' ? 'desktop' : 'steam';
     if (need === 'desktop' && !h.host.desktopEnabled) { clearLaunch(); n.toast('This PC does not offer Whole PC mode.', 'error'); return; }
     if (need === 'steam' && !h.host.steamEnabled) { clearLaunch(); n.toast('This PC does not offer Steam mode.', 'error'); return; }
